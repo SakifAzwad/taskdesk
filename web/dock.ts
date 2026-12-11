@@ -79,6 +79,18 @@ export function replyArchiveOf(events: ChatEvent[], dock: Dock, task: { busy?: b
 /** The open card of a dock (the one `OpenCards` draws), or null. */
 export const openCardOf = (dock: Dock): AskEv | DoneEv | null => dock.asks[0] ?? dock.proposal ?? dock.done;
 
+/**
+ * A new card never takes the reply box (#1031, #1140): when a question card opens that was not open before (`before` /
+ * `now`: the open card, `openCardOf`) and the box holds no text, the box lets go (closes, loses the focus, keys are
+ * shortcuts again). A send keeps the box open and focused like a chat app (Chat.tsx `keepComposing`, App.tsx `decided`
+ * with `keepBox`), and in the narrow layout it never closes at all, so without this the next card found the cursor in the
+ * box and the next ↵ or letter went into it. Text the person already typed keeps the box as it is. ↵ or a click opens it.
+ * Only a card that asks for an answer (text or options): a done card or a proposal only offers actions, and a person who
+ * starts the next message as it arrives must not archive the task with the first "E" (the box stays as it is).
+ */
+export const letGoOfBox = (before: AskEv | DoneEv | null, now: AskEv | DoneEv | null, draft: string): boolean =>
+  !!now && now.kind === 'ask' && !now.proposal && now.id !== before?.id && !draft.trim();
+
 /** The person's messages after the open card while it stays open: an Explain click, a question with Q (`wait`), a
  *  question the agent only answered on a done card. Then the open card folds to one line at the end of the chat, so the
  *  message and the agent's answer show right above it and the person sees at once that it went out (docs/cards.md
@@ -141,13 +153,17 @@ export const withNoteLabel = (label: string, note: string): string => (note.trim
 
 /** The done card's buttons: the next steps (not reminders) as one list, the first one the recommendation,
  *  reminders as bell chips. `keys`: the step index of number key n is keys[n - 1]. */
-export function doneSteps(steps: NextStep[]): { primary: number | null; more: number[]; remind: number[]; keys: number[] } {
+export function doneSteps(steps: NextStep[]): { primary: number | null; more: number[]; remind: number[]; keys: number[]; main: 'step' | 'remind' | 'archive' } {
   const plain = steps.flatMap((s, i) => (s.kind === 'remind' ? [] : [i]));
+  const remind = steps.flatMap((s, i) => (s.kind === 'remind' ? [i] : []));
   return {
     primary: plain[0] ?? null,
     more: plain.slice(1),
-    remind: steps.flatMap((s, i) => (s.kind === 'remind' ? [i] : [])),
+    remind,
     keys: plain,
+    // The card's main (dark) button: the first step; with only reminders the first reminder (Archive would drop it:
+    // an archived task never comes back), and Archive only when the agent suggests nothing else.
+    main: plain.length ? 'step' : remind.length ? 'remind' : 'archive',
   };
 }
 

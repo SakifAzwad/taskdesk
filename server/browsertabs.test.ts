@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { BLANK_IDLE_MS, blankTab, CAP_IDLE_MS, keepTabs, keepable, LOOSE_IDLE_MS, MAX_KEPT_TABS, maxTabs, openerTask, readKept, TabActivity, TAB_IDLE_MS, tabsToClose, tabsToKeep, IDLE_TASK_MS, SCHEDULED_IDLE_MS, type TabTaskKind, taskKindOf, watchTabs } from './browsertabs.ts';
+import { BLANK_IDLE_MS, blankTab, CAP_IDLE_MS, keepTabs, keepable, LOOSE_IDLE_MS, MAX_KEPT_TABS, maxTabs, openerTask, readKept, TabActivity, TAB_IDLE_MS, tabsToBlank, tabsToClose, tabsToKeep, IDLE_TASK_MS, SCHEDULED_IDLE_MS, type TabTaskKind, taskKindOf, watchTabs } from './browsertabs.ts';
 import { chromeBin, withChrome } from './testchrome.ts';
 
 test('only real web pages are kept', () => {
@@ -211,6 +211,38 @@ test('watchTabs follows use and closes what tabsToClose picks', async () => {
   activity.touch('mine', now - 2 * TAB_IDLE_MS);
   ev.emit('event', 'Target.targetInfoChanged', { targetInfo: { targetId: 'mine', type: 'page', url: 'https://mine.example/next' } });
   assert.equal(await sweep(), 0);
+});
+
+test('a done task\'s tab that stays open (watched, or a running call\'s) goes blank and loses its task (#1185)', async () => {
+  const done = (task: string) => task === 'old';
+  const tabs = [
+    { id: 'watched', url: 'https://old.example/', task: 'old', active: 0 },
+    { id: 'free', url: 'https://old.example/2', task: 'old', active: 0 },
+    { id: 'live', url: 'https://live.example/', task: 'live', active: 0 },
+    { id: 'empty', url: 'about:blank', task: 'old', active: 0 },
+  ];
+  assert.deepEqual(tabsToBlank(tabs, { taskDone: done, keep: new Set(['watched', 'live', 'empty']) }), ['watched']);
+  assert.deepEqual(tabsToBlank(tabs, { taskDone: done }), []);
+  // The sweep: the watched tab of the archived task goes to about:blank and is released; it is not closed.
+  const { cdp, ev } = fakeCdp([{ targetId: 'watched', type: 'page', url: 'https://old.example/' }]);
+  const calls: [string, any][] = [];
+  const call = cdp.call;
+  cdp.call = async (method: string, params?: any) => {
+    calls.push([method, params]);
+    if (method === 'Target.attachToTarget') return { sessionId: 's1' };
+    if (method === 'Page.navigate') ev.emit('event', 'Target.targetInfoChanged', { targetInfo: { targetId: 'watched', type: 'page', url: params.url } });
+    return call(method, params);
+  };
+  const owner: Record<string, string | undefined> = { watched: 'old' };
+  const blanked: string[] = [];
+  const { sweep } = await watchTabs({ cdp, activity: new TabActivity(null), taskOf: (id) => owner[id], taskDone: done, keep: () => ['watched'], onBlanked: (id) => (blanked.push(id), (owner[id] = undefined)) });
+  assert.equal(await sweep(), 0);
+  assert.deepEqual(blanked, ['watched']);
+  assert.ok(calls.some(([m, p]) => m === 'Page.navigate' && p.url === 'about:blank'));
+  assert.ok(!calls.some(([m]) => m === 'Target.closeTarget'));
+  calls.length = 0;
+  assert.equal(await sweep(), 0);
+  assert.ok(!calls.some(([m]) => m === 'Page.navigate'), 'once only');
 });
 
 test('a tab a task\'s page opened belongs to that task (opener chain), also two popups deep; cycles end', () => {

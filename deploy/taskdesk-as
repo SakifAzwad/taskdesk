@@ -4,11 +4,13 @@
 # The user taskdesk runs it through sudo (deploy/sudoers-taskdesk-as → /etc/sudoers.d/taskdesk-as, NOPASSWD, no
 # SETENV). scripts/add-person.sh adds people to /etc/taskdesk/people.allow (and people.sudo with --sudo).
 #
-#   taskdesk-as start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] [--relay] -- <argv...>
+#   taskdesk-as start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] [--relay] [--tmp KEY] [--account ID] -- <argv...>
 #   taskdesk-as attach <unit> <offset>
 #   taskdesk-as stop <unit> [--signal TERM|KILL]
 #   taskdesk-as status <unit>
 #   taskdesk-as purge <box>
+#   taskdesk-as tmp-purge <person> <key>
+#   taskdesk-as tmp-sweep <person> [<key to keep>...]
 #
 # person  a td-* user listed in /etc/taskdesk/people.allow. People also listed in /etc/taskdesk/people.sudo (general
 #         sudo, add-person.sh --sudo) run without the unit sandbox; everyone else is sandboxed (see run= below).
@@ -26,11 +28,23 @@
 # --env   extra environment, keys ANTHROPIC_MODEL, CLAUDE_CODE_*, TASKDESK_*, MAX_THINKING_TOKENS,
 #         CLAUDE_AGENT_SDK_VERSION, CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, FORCE_COLOR, NO_COLOR, and TERM, COLUMNS, LINES for
 #         terminals. HOME USER LOGNAME SHELL PATH TMPDIR LANG TERM XDG_RUNTIME_DIR DOCKER_HOST are set here.
+# --tmp   the task's own /tmp and /var/tmp (^task-[a-z0-9-]{1,55}$, the task's unit name without td-): sandboxed units
+#         get /var/lib/taskdesk-tmp/<person>/<key>/{tmp,var-tmp} bound there instead of PrivateTmp, so files in /tmp
+#         stay from one turn (unit) of the task to the next (issue #1141), and no other person or task sees them. Without
+#         it (or when the folder cannot be made) a unit gets a fresh private /tmp as before. tmp-purge deletes a task's
+#         folders (the task was deleted); tmp-sweep deletes the person's folders not in its keep list, not used for a
+#         day and with no running unit (archived or deleted tasks).
 # --relay (modes claude, codex, agy) the agent runs under the relay (taskdesk-relay.mjs, installed next to this file),
 #         which holds its stdin and stdout in the unit: the unit is started on its own (no --wait/--pipe), then this process
 #         becomes an attach to it as the person. When the service restarts, the session keeps running, and
 #         `attach <unit> <offset>` connects again (everything the relay still has after <offset> comes first; exit 75:
 #         no relay there or the offset is gone). The relay's frames are described in taskdesk-relay.mjs.
+# --account ID  (modes codex, agy, pty) another sign-in of the person for that agent, ^[a-z0-9]+(-[a-z0-9]+)*$, at most
+#         40 characters. codex: CODEX_HOME=<home>/.codex-accounts/<ID> (made by the person's own process). agy: HOME is
+#         the account's own home $ACCOUNTS/<person>/<ID> (made here: root-owned parents, the folder the person's own;
+#         Antigravity keeps its sign-in in $HOME/.gemini and has no setting for it), with links to the person's git, gh
+#         and ssh settings made inside by the person's process. pty (the sign-in terminal): CODEX_HOME, and for an ID
+#         antigravity-* the account's home as TASKDESK_AGY_HOME (the sign-in command runs agy with it as HOME).
 # --secrets N  the first N lines of stdin are K=V secrets (CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY, GH_TOKEN,
 #         CODEX_API_KEY, TASKDESK_MCP_TOKEN; for the modes agy and acp-* also the agent's own API key: a name that ends
 #         in _KEY or _TOKEN and is not one of the reserved prefixes, the same rule as server/loginmethods.ts agentEnvOk). They go into the child's environment only: never into argv or unit properties (`ps` and `systemctl show` are
@@ -52,13 +66,25 @@ NODE=/usr/bin/node
 if [ -x "$RELAY_BIN" ]; then RELAY_CMD=("$RELAY_BIN"); else RELAY_CMD=("$NODE" "$RELAY"); fi
 SUDO_LIST=/etc/taskdesk/people.sudo
 AGENTS=/usr/local/lib/taskdesk-agents
+# Antigravity's other sign-ins (--account): $ACCOUNTS/<person>/<id>. install-server.sh makes it and adds it to the
+# service's ReadWritePaths (the wrapper runs in the service's mount namespace, where /var is read-only).
+ACCOUNTS=/var/lib/taskdesk-accounts
 
 die() { echo "taskdesk-as: $*" >&2; exit 2; }
 usage() {
-  die "usage: start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] [--relay] -- <argv...> | attach <unit> <offset> | stop <unit> [--signal TERM|KILL] | status <unit>"
+  die "usage: start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] [--relay] [--account ID] -- <argv...> | attach <unit> <offset> | stop <unit> [--signal TERM|KILL] | status <unit>"
 }
 valid_unit() { [[ $1 =~ ^td-[a-z0-9-]{1,60}$ ]]; }
 valid_box() { [[ $1 =~ ^[a-z0-9][a-z0-9-]{0,59}$ ]]; }
+valid_tmp() { [[ $1 =~ ^task-[a-z0-9-]{1,55}$ ]]; }
+valid_person() { [[ $1 =~ ^td-[a-z][a-z0-9-]{0,30}$ ]]; }
+# Task /tmp folders (--tmp). Root-owned down to the key, so a person can neither list them nor put a link in the place
+# of their own folders (systemd binds the source as root: a link there could bind another person's files). Only the
+# two leaves are the person's. install-server.sh adds the path to the service's ReadWritePaths (the wrapper runs in
+# the service's mount namespace, where /var is read-only).
+TASK_TMP=/var/lib/taskdesk-tmp
+# Folders the sweep keeps when they were used within this many minutes (a task that just started has no row yet).
+TMP_SWEEP_MIN=1440
 # Incognito boxes. The name says nothing: the path shows in the box's own /proc/self/mountinfo.
 BOXES=/var/lib/tdx
 BOX_UID_MIN=50000 BOX_UID_MAX=59999
@@ -125,6 +151,35 @@ case "$cmd" in
     exit 0
     ;;
 
+  tmp-purge)
+    [ $# -eq 2 ] || usage
+    valid_person "$1" || die "invalid person: $1"
+    valid_tmp "$2" || die "invalid tmp key: $2"
+    # --one-file-system: never into a mount; rm does not follow the links a person left in their folders.
+    rm -rf --one-file-system -- "${TASK_TMP:?}/$1/$2"
+    exit 0
+    ;;
+
+  tmp-sweep)
+    [ $# -ge 1 ] || usage
+    valid_person "$1" || die "invalid person: $1"
+    sp=$1; shift
+    declare -A keep=()
+    for k in "$@"; do valid_tmp "$k" || die "invalid tmp key: $k"; keep[$k]=1; done
+    [ -d "$TASK_TMP/$sp" ] || exit 0
+    while IFS= read -r -d '' d; do
+      k=${d##*/}
+      valid_tmp "$k" || continue
+      [ -n "${keep[$k]:-}" ] && continue
+      # A unit of the task still runs (its main one or its -ctl one): it uses the folder.
+      for u in "td-$k" "td-$k-ctl"; do
+        case "$(systemctl is-active "$u.service" 2>/dev/null || true)" in active|activating|deactivating|reloading|refreshing) continue 2 ;; esac
+      done
+      rm -rf --one-file-system -- "${TASK_TMP:?}/$sp/$k"
+    done < <(find "$TASK_TMP/$sp" -mindepth 1 -maxdepth 1 -type d -mmin "+$TMP_SWEEP_MIN" -print0 2>/dev/null)
+    exit 0
+    ;;
+
   start) ;;
   *) usage ;;
 esac
@@ -141,7 +196,7 @@ while IFS= read -r line || [ -n "$line" ]; do
 done <"$ALLOW"
 [ "$allowed" = 1 ] || die "person not allowed: $person"
 pw=$(getent passwd "$person") || die "no such user: $person"
-IFS=: read -r _ _ uid _ _ home _ <<<"$pw"
+IFS=: read -r _ _ uid gid _ home _ <<<"$pw"
 [ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] || die "refusing uid $uid for $person"
 [ "$home" = "/home/$person" ] && [ -d "$home" ] || die "unexpected home for $person: $home"
 
@@ -201,7 +256,7 @@ case "$mode" in incognito|incognito-put) incognito=1 ;; esac
 
 valid_unit "$unit" || die "invalid unit: $unit"
 
-cwd=$home secrets=0 term=xterm-256color box= relay=0
+cwd=$home secrets=0 term=xterm-256color box= relay=0 tmpkey= account=''
 [ "$incognito" = 1 ] && cwd=/home/user
 envs=()
 seen_dashdash=0
@@ -241,11 +296,23 @@ while [ $# -gt 0 ]; do
           envs+=(-E "$k=$v") ;;
       esac
       ;;
+    --account)
+      [ $# -ge 2 ] || usage
+      account=$2; shift 2
+      case "$mode" in codex|agy|pty) ;; *) die "--account is for the modes codex, agy and pty" ;; esac
+      [[ ${#account} -le 40 && $account =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "invalid account: $account"
+      ;;
     --relay)
       shift
       case "$mode" in claude|codex|agy) ;; *) die "--relay is for the modes claude, codex and agy (relay-modes)" ;; esac
       [ -x "$RELAY_BIN" ] || { [ -f "$RELAY" ] && [ -x "$NODE" ]; } || die "--relay: $RELAY_BIN, or $RELAY with $NODE, is missing"
       relay=1
+      ;;
+    --tmp)
+      [ $# -ge 2 ] || usage
+      tmpkey=$2; shift 2
+      [ "$incognito" = 0 ] || die "--tmp is not for the incognito modes (a box has its own)"
+      valid_tmp "$tmpkey" || die "invalid tmp key: $tmpkey"
       ;;
     --secrets)
       [ $# -ge 2 ] || usage
@@ -400,9 +467,25 @@ run=(systemd-run --quiet --collect --wait --pipe --expand-environment=no
   "--unit=$unit" "--uid=$person" "--gid=$person" "--working-directory=$cwd"
   -p Type=exec -p KillMode=control-group -p TimeoutStopSec=10s
   -p LimitNOFILE=65536 -p UMask=0027)
+# The unit's /tmp and /var/tmp: the task's own folders (--tmp), which outlive the unit, so the next turn of the task
+# finds what this one left there; else (no key, or the folders cannot be made) a fresh private pair as before.
+# People with general sudo (no sandbox) use the system's /tmp, which outlives a unit anyway.
+tmp_props=(-p PrivateTmp=yes)
+if [ "$sandbox" = 1 ] && [ -n "$tmpkey" ]; then
+  td=$TASK_TMP/$person/$tmpkey
+  if install -d -m 0700 -o root -g root "$TASK_TMP" "$TASK_TMP/$person" "$td" 2>/dev/null \
+    && install -d -m 0700 -o "$uid" -g "$gid" "$td/tmp" "$td/var-tmp" 2>/dev/null \
+    && [ "$(stat -c %u "$TASK_TMP"):$(stat -c %u "$TASK_TMP/$person"):$(stat -c %u "$td")" = 0:0:0 ] \
+    && [ ! -L "$td/tmp" ] && [ ! -L "$td/var-tmp" ]; then
+    touch -c -- "$td" 2>/dev/null || true   # used now: tmp-sweep keeps it
+    tmp_props=(-p "BindPaths=$td/tmp:/tmp" -p "BindPaths=$td/var-tmp:/var/tmp")
+  else
+    echo "taskdesk-as: note: cannot make $td, this run gets a private /tmp" >&2
+  fi
+fi
 [ "$sandbox" = 1 ] && run+=(
   -p NoNewPrivileges=yes -p ProtectSystem=strict -p ProtectHome=tmpfs
-  -p "BindPaths=$home" -p "BindReadOnlyPaths=-/run/user/$uid" -p PrivateTmp=yes -p PrivateDevices=yes
+  -p "BindPaths=$home" -p "BindReadOnlyPaths=-/run/user/$uid" "${tmp_props[@]}" -p PrivateDevices=yes
   -p ProtectKernelTunables=yes -p ProtectKernelModules=yes -p ProtectKernelLogs=yes -p ProtectControlGroups=yes
   -p ProtectClock=yes -p ProtectHostname=yes -p RestrictSUIDSGID=yes -p LockPersonality=yes)
 run+=(-E "HOME=$home" -E "USER=$person" -E "LOGNAME=$person" -E SHELL=/bin/bash
@@ -411,9 +494,41 @@ run+=(-E "HOME=$home" -E "USER=$person" -E "LOGNAME=$person" -E SHELL=/bin/bash
 [ "$mode" = pty ] && run+=(--pty)   # with --pipe as well: systemd-run picks --pty only on a real terminal
 run+=("${envs[@]}")
 
+# Another sign-in of the person (--account): Codex through CODEX_HOME, Antigravity through a HOME of its own. No mount:
+# a mount target in the person's home could be swapped for a link between a check and systemd's mount, and systemd
+# makes a missing target as root, wherever the link points.
+agy_home=
+if [ -n "$account" ] && { [ "$mode" = agy ] || { [ "$mode" = pty ] && [[ $account == antigravity-* ]]; }; }; then
+  # Root-owned up to the account's home, so the person cannot swap it; root never writes inside it.
+  install -d -m 0711 -o root -g root "$ACCOUNTS" "$ACCOUNTS/$person"
+  agy_home=$ACCOUNTS/$person/$account
+  [ -e "$agy_home" ] || [ -L "$agy_home" ] || install -d -m 0700 -o "$person" -g "$(id -g "$person")" "$agy_home"
+  [ -d "$agy_home" ] && [ ! -L "$agy_home" ] && [ "$(stat -c %u -- "$agy_home")" = "$uid" ] || die "$agy_home must be the person's own folder"
+  [ "$sandbox" = 1 ] && run+=(-p "ReadWritePaths=$agy_home")
+  run+=(-E "TASKDESK_AGY_HOME=$agy_home" -E "TASKDESK_REAL_HOME=$home")
+  # agy: its HOME is the account's (Antigravity keeps its sign-in in $HOME/.gemini and has no setting for it).
+  [ "$mode" = agy ] && run+=(-E "HOME=$agy_home")
+fi
+if [ -n "$account" ] && { [ "$mode" = codex ] || { [ "$mode" = pty ] && [[ $account != antigravity-* ]]; }; }; then
+  run+=(-E "CODEX_HOME=$home/.codex-accounts/$account")
+fi
+
 child=("$exe")
 [ "$mode" = pty ] && child+=(-l)
 child+=("$@")
+# Codex wants its folder to exist: the person's own process makes it.
+# shellcheck disable=SC2016  # expanded inside the unit, not here
+if [ -n "$account" ] && { [ "$mode" = codex ] || { [ "$mode" = pty ] && [[ $account != antigravity-* ]]; }; }; then
+  child=(/bin/sh -c '/bin/mkdir -p -m 0700 -- "$CODEX_HOME" && exec "$@"' codex-home "${child[@]}")
+fi
+# The agent's tools keep the person's git, GitHub, SSH and npm settings: links into the real home, made by the
+# person's own process inside the account's home (never by root).
+# shellcheck disable=SC2016  # expanded inside the unit, not here
+if [ "$mode" = agy ] && [ -n "$agy_home" ]; then
+  child=(/bin/sh -c 'for f in .gitconfig .git-credentials .ssh .npmrc .netrc .docker .config/gh .config/git; do
+      [ -e "$TASKDESK_REAL_HOME/$f" ] && [ ! -e "$HOME/$f" ] && [ ! -L "$HOME/$f" ] && { /bin/mkdir -p -m 0700 -- "$(dirname -- "$HOME/$f")"; /bin/ln -s -- "$TASKDESK_REAL_HOME/$f" "$HOME/$f"; }
+    done; exec "$@"' agy-home "${child[@]}")
+fi
 
 if [ "$secrets" -gt 0 ]; then
   child=(/bin/bash -c "$SECRET_SHIM" taskdesk-as-secrets "$secrets" "$agent_secrets" "${child[@]}")

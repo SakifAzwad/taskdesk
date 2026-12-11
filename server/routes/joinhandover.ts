@@ -21,7 +21,8 @@ import { actingPerson, ctxPerson } from '../authz.ts';
 import { DATA_DIR, addEvent, broadcast, getEvents, getTask } from '../store.ts';
 import { activity } from '../activity.ts';
 import { adoptSettings, getSettings, saveSettings, setOwnName, userName } from '../settings.ts';
-import { loadTour, saveTour } from '../onboarding.ts';
+import { loadTour, saveTour, tourDeveloper } from '../onboarding.ts';
+import { featuresOf } from '../../web/features.ts';
 import { loadStored, saveStored } from '../setupitems.ts';
 import { claudeBin } from '../runner.ts';
 import { modelsReady } from '../modelready.ts';
@@ -173,10 +174,15 @@ export async function applyBundle(ctx: Ctx, person: string | null, b: Bundle): P
     broadcast({ type: 'me', ...(person ? { person } : {}) });
   }
   if (Object.keys(b.settings).length) {
-    adoptSettings(b.settings, person);
+    // Features merge: a switch set on the server (the tour's Developer answer) stays unless the computer set it too.
+    const features = b.settings.features ? { features: { ...getSettings(person).features, ...featuresOf(b.settings.features) } } : {};
+    adoptSettings({ ...b.settings, ...features }, person);
     moved.push('your settings');
   }
   const tour = mergedTour(loadTour(person), b.tour);
+  // The computer's answer to "How will you use Taskdesk?" is the Developer switch here too (when none is set yet).
+  const dev = tourDeveloper(tour);
+  if (dev !== undefined && typeof getSettings(person).features.developer !== 'boolean') saveSettings({ features: { ...getSettings(person).features, developer: dev } }, person);
   if (fresh && toured) saveSettings({ onboardedAt: Date.now() }, person);
   saveStored(person, mergedItems(loadStored(person), b.items));
   moved.push(toured ? 'the welcome tour and the setup checklist' : 'the setup checklist');

@@ -67,7 +67,7 @@ class FakeChrome extends EventEmitter {
     const m = JSON.parse(s) as { id: number; method: string; sessionId?: string };
     this.sent.push({ method: m.method, sessionId: m.sessionId });
     const p = (JSON.parse(s) as { params?: { targetId?: string } }).params;
-    const result = m.method === 'Target.attachToBrowserTarget' ? { sessionId: `browser-${this.sent.length}` } : m.method === 'Target.attachToTarget' ? { sessionId: `s-${p?.targetId}` } : {};
+    const result = m.method === 'Target.getTargets' ? { targetInfos: ['tab-a', 'tab-b'].map((targetId) => ({ targetId, type: 'page' })) } : m.method === 'Browser.getWindowForTarget' ? { windowId: 1 } : m.method === 'Target.attachToBrowserTarget' ? { sessionId: `browser-${this.sent.length}` } : m.method === 'Target.attachToTarget' ? { sessionId: `s-${p?.targetId}` } : {};
     setImmediate(() => this.emit('message', JSON.stringify({ id: m.id, result, ...(m.sessionId ? { sessionId: m.sessionId } : {}) })));
   }
 }
@@ -133,6 +133,24 @@ test("the mux: an agent's setup on attach (Page.enable, getFrameTree, ...) neith
   agent.send(JSON.stringify({ id: 50, method: 'Runtime.evaluate', params: {}, sessionId: 's-tab-a' }));
   await sleep(20);
   assert.equal(thawed, 1);
+});
+
+test('the mux: a tab thawed in the background is shown once more before a client first brings it to the front', async () => {
+  const chrome = new FakeChrome();
+  const mux = new CdpMux(chrome);
+  const view = await mux.caller('view');
+  mux.markFrozen('tab-a', async () => {});
+  await view.cdp.call('Runtime.evaluate', {}, (await view.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: 'tab-a', flatten: true })).sessionId);
+  const before = chrome.sent.length;
+  const activations = () => chrome.sent.slice(before).filter((s) => s.method === 'Target.activateTarget').length;
+  await view.cdp.call('Target.activateTarget', { targetId: 'tab-a' });
+  const sent = chrome.sent.slice(before).map((s) => s.method);
+  assert.deepEqual(sent.filter((x) => x === 'Target.activateTarget'), ['Target.activateTarget', 'Target.activateTarget', 'Target.activateTarget'], 'a, another tab, then the client\'s own');
+  assert.ok(sent.indexOf('Target.getTargets') < sent.indexOf('Target.activateTarget'));
+  const n = activations();
+  await view.cdp.call('Target.activateTarget', { targetId: 'tab-a' });
+  assert.equal(activations(), n + 1, 'only once after a thaw');
+  view.client.close();
 });
 
 /** A windowed Chrome on its own Xvfb display (the server browser's way: a real window, background throttling off). */
@@ -229,20 +247,30 @@ test('real Chrome: an idle tab is frozen; an agent call to it thaws it first and
   await sleep(400);
   assert.equal(await freezer.tick(), 1);
   assert.ok(mux.isFrozen(a));
+  // The live view's own calls when it shows a tab (showTab in browser.ts): attach, Page.enable, activate, screencast.
   const view = await mux.caller('view');
   const sv = (await view.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: a, flatten: true })).sessionId;
+  await view.cdp.call('Page.enable', {}, sv);
+  assert.ok(mux.isFrozen(a), 'attaching and Page.enable do not thaw');
   await view.cdp.call('Target.activateTarget', { targetId: a });
-  await view.cdp.call('Page.bringToFront', {}, sv);
   assert.equal(mux.isFrozen(a), false);
+  assert.ok(await obs.grows(a, 'n'), 'running when it is shown');
+  // A tab that never painted and was frozen and thawed in the background could stay without frames when brought to
+  // the front (it ran, Chrome made no frame for it, a screenshot of it hung; seen on loaded CI runners): the mux shows
+  // another tab and it again first (redraw in cdpmux.ts). The drawing check comes before any screenshot, which could
+  // force a frame and hide the problem.
+  await view.cdp.call('Page.startScreencast', { format: 'jpeg', quality: 50, maxWidth: 640, maxHeight: 640, everyNthFrame: 1 }, sv);
   const d = await obs.draws(a);
   if (!d.ok) {
-    // Tells a frozen-then-thawed tab apart from a machine where a tab brought to the front does not draw at all.
-    const c = await newTab(agent.cdp, 'control');
-    await sleep(500);
-    await view.cdp.call('Target.activateTarget', { targetId: c });
-    const dc = await obs.draws(c);
-    assert.fail(`the thawed tab does not draw: ${JSON.stringify(d)}; a never frozen tab brought to the front: ${JSON.stringify(dc)}`);
+    // Tells a frozen-then-thawed tab apart from a machine where a hidden tab brought to the front does not draw at all:
+    // b is as old as a and never painted either, but was never frozen.
+    await view.cdp.call('Target.activateTarget', { targetId: b });
+    const db = await obs.draws(b, 3_000);
+    await view.cdp.call('Target.activateTarget', { targetId: a });
+    const back = await obs.draws(a, 3_000);
+    assert.fail(`the thawed tab does not draw: ${JSON.stringify({ ...d, counts: await obs.grows(a, 'n') })}; the never frozen tab b brought to the front: ${JSON.stringify(db)}; a again after b: ${JSON.stringify(back)}`);
   }
+  await view.cdp.call('Page.captureScreenshot', { format: 'jpeg', quality: 50 }, sv, 5_000);
   assert.equal(await obs.read(a, 'document.visibilityState'), 'visible');
   assert.ok(await obs.grows(a, 'n'));
 
@@ -254,6 +282,7 @@ test('real Chrome: an idle tab is frozen; an agent call to it thaws it first and
   assert.equal(await freezer.tick(), 0, 'mid-call: stays active');
   await pending;
 
+  await view.cdp.call('Page.stopScreencast', {}, sv).catch(() => {});
   freezer.stop();
   view.client.close();
   obs.close();

@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { nextDevice, preferredDevice } = require('./micpick.cjs');
+const fs = require('node:fs');
+const path = require('node:path');
+const { nextDevice, preferredDevice, firstMic } = require('./micpick.cjs');
 
 const dev = (deviceId, kind = 'audioinput', label = '') => ({ deviceId, kind, label });
 
@@ -62,4 +64,21 @@ test('the menu lists the real inputs by name; a picked one is found by name', ()
   assert.equal(chosenDevice(mac, 'Yeti Stereo Microphone'), null);
   assert.equal(chosenDevice(mac, ''), null);
   assert.equal(chosenDevice(mac, 'Default - AirPods Pro (Bluetooth)'), null);
+});
+
+// The same cases as web/mics.ts (Settings › Voice › Microphone).
+for (const c of JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'web', 'mics.cases.json'), 'utf8'))) {
+  test(`firstMic: ${c.name}`, () => {
+    assert.equal(firstMic(c.order, c.devices.map(([deviceId, label]) => ({ deviceId, label, kind: 'audioinput' }))), c.want);
+  });
+}
+
+test('micProblem sorts the microphone errors like web/voice.ts (#1180)', () => {
+  const { micProblem } = require('./micpick.cjs');
+  assert.equal(micProblem('NotFoundError'), 'none');
+  assert.equal(micProblem('OverconstrainedError'), 'none');
+  assert.equal(micProblem('NotAllowedError'), 'blocked');
+  assert.equal(micProblem('NotReadableError'), 'busy');
+  assert.equal(micProblem('Requested device not found'), 'other');
+  assert.equal(micProblem(undefined), 'other');
 });

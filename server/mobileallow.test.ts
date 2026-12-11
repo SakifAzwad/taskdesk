@@ -122,3 +122,24 @@ test('the phone reads, adds and changes issues; groups, labels, delete and the L
     ['GET', '/api/issues/TAS-2/extra'],
   ]) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
+
+test('the phone may cancel a voice message that transcribes and transcribe one again (#1254)', () => {
+  assert.equal(ok('POST', '/api/tasks/t1/voice-cancel'), true);
+  assert.equal(ok('POST', '/api/tasks/t1/voice-retry'), true);
+  assert.equal(ok('GET', '/api/tasks/t1/voice-cancel'), false);
+  assert.equal(ok('POST', '/api/tasks/t1/voice-cancel/x'), false);
+});
+
+test('phone builds in the stores can still reach their core routes', () => {
+  for (const [method, path] of [
+    ['GET', '/api/me'],
+    ['GET', '/api/folders'],
+    ['GET', '/api/models'],
+    ['GET', '/api/track'],
+    ['GET', '/api/server-update'],
+    ['POST', '/api/tasks'],
+    ['POST', '/api/tasks/task-1/seen'],
+    ['POST', '/api/voice'],
+    ['POST', '/api/upload'],
+  ]) assert.equal(ok(method, path), true, `${method} ${path}`);
+});

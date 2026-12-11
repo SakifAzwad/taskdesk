@@ -47,5 +47,27 @@
     return devices.find((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications' && d.label === label) || null;
   }
 
-  return { nextDevice, preferredDevice, wireless, inputLabels, chosenDevice };
+
+  /** Settings › Voice › Microphone: the device id of the first entry of `order` (microphone labels, "default" for the
+   *  system's) that is connected, or null for the system default. The same rule as firstMic in web/mics.ts; both run
+   *  web/mics.cases.json. */
+  function firstMic(order, devices) {
+    const real = devices.filter((d) => d.kind === 'audioinput' && d.label && d.deviceId !== 'default' && d.deviceId !== 'communications');
+    for (const entry of order || []) {
+      if (entry === 'default') return null;
+      const d = real.find((x) => x.label === entry);
+      if (d) return d.deviceId;
+    }
+    return null;
+  }
+  /** What went wrong when the microphone did not start, from the browser's error name: 'none' (no microphone),
+   *  'blocked' (not allowed), 'busy' (in use or broken) or 'other'. The same sorting as micProblem in web/voice.ts. */
+  function micProblem(name) {
+    const n = String(name || '');
+    if (['NotFoundError', 'DevicesNotFoundError', 'OverconstrainedError'].includes(n)) return 'none';
+    if (['NotAllowedError', 'PermissionDeniedError', 'SecurityError'].includes(n)) return 'blocked';
+    if (['NotReadableError', 'TrackStartError', 'AbortError'].includes(n)) return 'busy';
+    return 'other';
+  }
+  return { nextDevice, preferredDevice, wireless, inputLabels, chosenDevice, firstMic, micProblem };
 });

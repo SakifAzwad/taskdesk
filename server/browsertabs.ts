@@ -177,6 +177,15 @@ export function tabsToClose(
   return { close, needBlank: true };
 }
 
+/**
+ * The tabs of a done task (archived or gone) that stay open because they are in `keep` (someone watches it, or a
+ * running agent call uses it): they go to a blank page and lose their task, so a watched tab no longer shows the old
+ * task's page and belongs to it (#1185). An empty tab (not `keepable`) is left as it is.
+ */
+export function tabsToBlank(tabs: SweepTab[], o: { taskDone: (task: string) => boolean; keep?: Set<string> }): string[] {
+  return tabs.filter((t) => o.keep?.has(t.id) && t.task && o.taskDone(t.task) && keepable(t.url)).map((t) => t.id);
+}
+
 /** When each tab of one profile was last used (targetId → ms). Kept in a file: Chrome outlives a service restart. */
 export class TabActivity {
   private m = new Map<string, number>();
@@ -238,6 +247,8 @@ export async function watchTabs(opts: {
   onUrl?: (targetId: string, url: string) => void;
   /** A tab closed. */
   onClosed?: (targetId: string) => void;
+  /** A kept tab of a done task went to a blank page (tabsToBlank): it belongs to no task now. */
+  onBlanked?: (targetId: string) => void;
   taskDone: (task: string) => boolean;
   /** What the tab's task does now (tabsToClose): how soon its unused tabs close, and whether the cap may close them. */
   taskKind?: (task: string) => TabTaskKind;
@@ -286,6 +297,14 @@ export async function watchTabs(opts: {
       for (const id of keep) if (pages.has(id)) activity.touch(id, now);
       const tabs: SweepTab[] = [...pages].map(([id, url]) => ({ id, url, task: opts.taskOf(id), active: activity.get(id) ?? now }));
       const { close, needBlank } = tabsToClose(tabs, { now, idleMs: opts.idleMs, taskDone: opts.taskDone, taskKind: opts.taskKind, keep, max: opts.max });
+      for (const id of tabsToBlank(tabs, { taskDone: opts.taskDone, keep })) {
+        try {
+          const { sessionId } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: id, flatten: true }, undefined, 5_000);
+          await cdp.call('Page.navigate', { url: 'about:blank' }, sessionId, 5_000);
+          await cdp.call('Target.detachFromTarget', { sessionId }).catch(() => {});
+          opts.onBlanked?.(id);
+        } catch {}
+      }
       if (!close.length) return 0;
       if (needBlank) await cdp.call('Target.createTarget', { url: 'about:blank', background: true }).catch(() => {});
       let n = 0;

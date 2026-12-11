@@ -2392,6 +2392,13 @@ export function claimTab(profile: string, targetId: string, task: string | null)
   profiles.get(profile)?.view.tabsChanged();
 }
 
+/** The tab belongs to no task any more (a done task's kept tab that went blank, browsertabs.ts tabsToBlank). */
+function releaseTab(profile: string, targetId: string) {
+  if (!tabTasks.get(profile)?.delete(targetId)) return;
+  saveTabTasks();
+  profiles.get(profile)?.view.tabsChanged();
+}
+
 /** The tab the running agent call used last (its step's picture), per profile. */
 const lastTouched = new Map<string, string>();
 /** Tools that change a page (a step in the replay strip); reading tools are left out. */
@@ -2662,6 +2669,7 @@ export async function startBrowsers() {
             },
             onUrl: (id, url) => siteTrail(name).visit(id, url, sensitiveSites()),
             onClosed: (id) => siteTrail(name).close(id),
+            onBlanked: (id) => releaseTab(name, id),
             taskDone,
             taskKind,
             max: maxTabs(),

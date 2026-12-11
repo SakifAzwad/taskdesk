@@ -31,7 +31,7 @@ When you add a remote server, taskdesk reads its public OAuth metadata and tells
 
 - **browser login:** run `/mcp` in Claude Code, pick the server, Authenticate. The login is stored on this Mac, not in the claude.ai account.
 - **needs an OAuth app of your own:** the service doesn't let apps register themselves (Slack, HubSpot, GitHub, DocuSign). Use the recipe if there is one, or see [Own OAuth app](#own-oauth-app) (or [Client metadata document](#client-metadata-document) when the service takes one).
-  GitHub is one login for everything: `taskdesk github login` signs in through Taskdesk's GitHub App, limited to the repositories you pick, for git, `gh` and the connector alike. The login adds the connector `github` (GitHub's own MCP server, `Authorization: Bearer ${GITHUB_APP_TOKEN}`): `GITHUB_APP_TOKEN` is not a stored key but the app's current token, read from `github-app.json` at every call and renewed by Taskdesk every 30 minutes. One per person, across all your organizations: it removes any other connector to GitHub's MCP server and the keys only those used (a personal access token reaches every repository).
+  GitHub is one login for everything: `taskdesk github login` signs in through Taskdesk's GitHub App, limited to the repositories you pick, for git, `gh` and the connector alike. The login adds the connector `github` (GitHub's own MCP server, `Authorization: Bearer ${GITHUB_APP_TOKEN}`): `GITHUB_APP_TOKEN` is not a stored key but the app's current token, read from `github-app.json` at every call and renewed by Taskdesk every 30 minutes. One per person, across all your organizations: it removes any other connector to GitHub's MCP server and the keys only those used (a personal access token reaches every repository). Your own GitHub App instead of Taskdesk's: `taskdesk github app set --slug <slug> --client-id <Iv23…>` (or Settings › GitHub; changing it signs you out, then sign in again), [docs/github-app.md](../../docs/github-app.md).
 - **key:** `add` asks for it with hidden input and stores it in the Keychain.
 
 Local packages from the registry declare the keys they need; `add` asks for exactly those.
@@ -124,7 +124,7 @@ It runs with the full tool set (`--tool-tier complete`), so Claude can do what y
 **Make your own client (once, by an admin; today the way for everyone):**
 
 1. Go to console.cloud.google.com and create a project, e.g. "Taskdesk".
-2. Enable these APIs: Gmail, Google Calendar, Google Drive, Google Docs, Google Sheets, Google Slides.
+2. Enable these APIs: Gmail, Google Calendar, Google Drive, Google Docs, Google Sheets, Google Slides, Apps Script (without it every Apps Script tool gets a 403).
 3. Under Google Auth Platform:
    - **Branding:** app name, support email, home page and privacy policy link; the privacy link's domain goes under Authorized domains. Don't upload a logo: an external app with a logo needs Google's verification first.
    - **Audience:** External, then **Publish app**. While it says "Testing", Google expires every login after 7 days.
