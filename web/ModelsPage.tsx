@@ -24,7 +24,7 @@ import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
 import { amAdmin, moveInOrder, myId, sortByRank } from './team.ts';
 import { CloseButton, Embedded, Surface } from './surface.tsx';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
-import { t, useT } from './i18n.ts';
+import { t, uiLocale, useT } from './i18n.ts';
 import { NO_PROVIDER, byVendor, providerGroups, providerLimit, providerWins, vendorOf, vendorOrder, type Section } from './vendors.ts';
 import { Badge, Button, Chip, Dot, Notice, Segmented } from "./ui.tsx";
 import { SetTitle } from './Settings.tsx';
@@ -58,7 +58,7 @@ export function extraText(x: NonNullable<TeamAccount['usage']>['extra'] | undefi
   if (x.usedMinor === null) return t('Extra usage: on');
   const money = (n: number) => {
     try {
-      return new Intl.NumberFormat(undefined, { style: 'currency', currency: x.currency ?? 'USD' }).format(n / 100);
+      return new Intl.NumberFormat(uiLocale(), { style: 'currency', currency: x.currency ?? 'USD' }).format(n / 100);
     } catch {
       return `$${(n / 100).toFixed(2)}`;
     }
