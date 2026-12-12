@@ -54,7 +54,8 @@ runcmd:
 | Akamai (Linode) | [Create Linode](https://cloud.linode.com/linodes/create) → Add user data | Linode 8 GB | $48 / month |
 
 Prices change; check the provider. 2 vCPU and 4 GB work too, from about $24 a month. A provider firewall in front of
-the machine (AWS security groups, Google Cloud's VPC firewall) must let in 22/tcp, 443/tcp, 3478/udp and 41642/udp.
+the machine (AWS security groups, Google Cloud's VPC firewall) must let in 22/tcp, 443/tcp, 3478/udp, 41642/udp and
+8444/tcp (where connector sign-ins come back to, from every device: [mesh.md](mesh.md#sign-ins)).
 
 ## 2. Your join link
 
@@ -72,7 +73,8 @@ A code is good for one device for 30 minutes. Every SSH login shows a fresh one 
 `sudo taskdesk-join` makes one any time. Your next devices: Settings › Places › Taskdesk network in the app (C a computer, P a
 phone). Someone else joins as their own person:
 `sudo /srv/taskdesk/app/scripts/add-person.sh <id> --login <id>@taskdesk.invalid`, then `sudo taskdesk-join <id>`
-([SETUP.md](../SETUP.md), "Several people").
+([SETUP.md](../SETUP.md), "Several people"). An admin can also do this in the app: Settings › People (name, and on a
+Tailscale server their login) shows the join code at the end.
 
 Watching the install: the same SSH, `tail -f /var/log/taskdesk-bootstrap.log`.
 
@@ -278,11 +280,12 @@ server keeps the network it was set up with; both can run side by side
    days before a release, `TASKDESK_UPDATE_CHANNEL=edge` every merge).
 2. Runs [scripts/install-server.sh](../scripts/install-server.sh): Node, Claude Code, Google Chrome for the server
    browser, Docker, the systemd units, each person's agents as their own Linux user; and the base hardening
-   (automatic security updates; a firewall that lets in only SSH and the network's ports 443/tcp, 3478/udp and
-   41642/udp; SSH with keys only when root has an authorized key, which cloud providers put there, root keeping its
+   (automatic security updates; a firewall that lets in only SSH and the network's ports 443/tcp, 3478/udp,
+   41642/udp and the sign-in port 8444/tcp; SSH with keys only when root has an authorized key, which cloud providers put there, root keeping its
    key login; with no key at all SSH stays as it was and the install says so).
 3. Runs [scripts/server/mesh-first.sh](../scripts/server/mesh-first.sh): Headscale (the network's coordination server
-   and relay, public on 443/tcp and 3478/udp), the server's own node that serves the web UI to the network only, you
+   and relay, public on 443/tcp and 3478/udp), the server's own sign-in address (8444/tcp, the same certificate; only
+   connector sign-ins coming back), the server's own node that serves the web UI to the network only, you
    as the first person (id `admin`; `TASKDESK_OWNER_ID` picks another), the login message and your join code.
 
 Afterwards:
@@ -319,6 +322,9 @@ the timer off.
 - **The app says the code does not work:** it was used or is older than 30 minutes: `sudo taskdesk-join` for a new one.
   It cannot reach the server: 443/tcp and 3478/udp must be open (a provider firewall), and `<ip>.sslip.io` must get its
   certificate (`journalctl -u taskdesk-headscale -n 50`).
+- **A connector's sign-in ends on a page that does not load** (on `https://<name>:8444/oauth/cb/…`): 8444/tcp is
+  blocked by a firewall in front of the server; open it there. `sudo /srv/taskdesk/app/scripts/doctor-server.sh`
+  checks the rest (certificate copy, listener, ufw).
 - **Install errors:** `/var/log/taskdesk-bootstrap.log`. Running the one-liner again is safe.
 - **Tailscale:** the machine is not in your tailnet after 15 minutes: the key was used, expired or needs approval (device
   approval or Tailnet Lock). SSH in with the public address and run `sudo /opt/taskdesk-deploy/scripts/server/tailnet.sh`:

@@ -28,6 +28,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   general: "version update about name account help",
   behavior: "preferences options how taskdesk acts",
   features: "modules side products turn on off inbox assistant messengers passwords vaults",
+  people: "people team members users add person invite colleague teammate join admin login",
   care: "health repair failures nightly updates server updates self heal maintenance bug report issue feedback idea github problem",
   accounts: "claude anthropic login subscription models providers api key llm ai",
   providers: "claude anthropic models providers",
@@ -39,6 +40,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   connectors: "connectors integrations mcp tools folder apps services",
   folders: "connectors per folder project mcp",
   passwords: "passwords vaults 1password bitwarden keepass logins credentials cards",
+  secrets: "secrets keys api key tokens token oauth client env environment variables credentials bot token app password",
   github: "github git gh sign in repositories repos app",
   mac: "computer mac laptop desktop pc pair run commands",
   phone: "iphone android mobile phone app pair qr",
@@ -191,11 +193,18 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "passwords", label: "Your vaults", group: "Passwords", words: "vault new vault level free approval never", find: "Passwords", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Import passwords", group: "Passwords", words: "import export file csv 1password bitwarden chrome firefox apple lastpass dashlane keepass proton nordpass keeper enpass roboform", find: "Where each app exports", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Copy a connected vault in", words: "copy sync connected vault", only: ["server"] }, // i18n-ignore
-  { section: "passwords", label: "Connect a vault that fills at once", group: "Passwords", words: "1password bitwarden vaultwarden keepassxc password manager service account token connect free", only: ["server"] }, // i18n-ignore
+  { section: "passwords", label: "Connect a vault that fills at once", group: "Passwords", words: "1password bitwarden vaultwarden keepassxc password manager service account token connect free", find: "Connected password managers", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Connected password managers", group: "Passwords", words: "1password bitwarden keepassxc connected vaults", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "More", group: "Passwords", words: "more options", only: ["server"] }, // i18n-ignore
+  { section: "passwords", label: "Keys for agents and programs", group: "Your vaults", words: "keys api tokens secrets vault", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Vaults that ask you each time, and cards", group: "More", words: "on request approval credit card payment", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Sites with “Sign in with Google”", group: "More", words: "google sign in sso microsoft apple", only: ["server"] }, // i18n-ignore
+  // Secrets (every mode)
+  { section: "secrets", label: "New secret", words: "add key token api key store save new", find: "New secret" }, // i18n-ignore
+  { section: "secrets", label: "Needs you", group: "Secrets", words: "missing key failed check broken no value", find: "Needs you" }, // i18n-ignore
+  { section: "secrets", label: "Level", group: "Secrets", words: "fills at once asks you never for agents approval protect", find: "Level" }, // i18n-ignore
+  { section: "secrets", label: "Used by", group: "Secrets", words: "connector provider model voice messenger which uses", find: "Used by" }, // i18n-ignore
+  { section: "secrets", label: "Name for scripts", group: "Secrets", words: "taskdesk secret get env variable script command", find: "Name for scripts" }, // i18n-ignore
   // Your computer (server)
   { section: "mac", label: "Paired computers", group: "Your computer", words: "mac pc pair forget default connected offline", find: "Your computer", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Run on my computer without asking", words: "auto approve commands run_on_mac without asking", find: "without asking", only: ["server"] }, // i18n-ignore
@@ -214,6 +223,12 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "import", label: "Which file, into which vault", group: "Import from your computer", words: "password export file vault csv 1pux import", only: ["server"] }, // i18n-ignore
   // Phone app
   { section: "phone", label: "Connect the phone app", words: "iphone android qr code pair connect scan testflight install", find: "Phone app" }, // i18n-ignore
+  // People (People.tsx, admins of a shared server)
+  { section: "people", label: "People", words: "people team members users list", only: ["mp"] }, // i18n-ignore
+  { section: "people", label: "Tailscale login", words: "login email sign in new person", only: ["mp"] }, // i18n-ignore
+  { section: "people", label: "Admin", words: "admin new person may manage people accounts", only: ["mp"] }, // i18n-ignore
+  { section: "people", label: "Add a person", words: "invite new user teammate colleague member join code login tailscale", only: ["mp"] }, // i18n-ignore
+  { section: "people", label: "People on this server", words: "users members team admins list", only: ["mp"] }, // i18n-ignore
   // Taskdesk network
   { section: "places", label: "Add a device", group: "Taskdesk network", words: "join code add computer add phone", find: "Taskdesk network" }, // i18n-ignore
   { section: "places", label: "My devices", words: "devices network remove" }, // i18n-ignore

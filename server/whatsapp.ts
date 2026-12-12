@@ -25,7 +25,7 @@ import type { Ctx } from './ctx.ts';
 import { DATA_DIR, type ChatEvent } from './store.ts';
 import { backfill } from './chatlog.ts';
 import { chatTaskId, inbound, inOrder, newChat as newChatCore, outgoingMd, registerChannel, saveFile, say, startChannels, toChatText, type Channel } from './channels.ts';
-import { mediaServable, uploadsDir } from './routes/media.ts';
+import { MEDIA_MAX, readMediaFor, uploadsDir } from './routes/media.ts';
 import { getPerson } from './people.ts';
 
 type Baileys = typeof import('baileys');
@@ -526,10 +526,11 @@ export const whatsappChannel: Channel = {
       if (r?.key.id) remember(r.key.id, r.message);
     }
     for (const f of msg.media) {
-      if (!mediaServable(f)) continue;
       const ext = path.extname(f).toLowerCase();
-      const content = ext === '.mp4' ? { video: fs.readFileSync(f) } : ['.png', '.jpg', '.jpeg', '.webp'].includes(ext) ? { image: fs.readFileSync(f) } : null;
-      if (!content) continue;
+      if (ext !== '.mp4' && !['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) continue;
+      const data = readMediaFor(person, f, MEDIA_MAX);
+      if (!data) continue;
+      const content = ext === '.mp4' ? { video: data } : { image: data };
       const r = await t.sock.sendMessage(t.to, content);
       if (r?.key.id) remember(r.key.id, r.message);
     }

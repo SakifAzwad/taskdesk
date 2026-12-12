@@ -6,10 +6,15 @@ on:
   # Only after the merge (and by hand): PR merges wait only for the core checks (ci.yml). A red run on master
   # gets a fix run from the master CI watch.
   workflow_dispatch:
+    inputs:
+      shots:
+        description: 'Only these screenshots (SHOTS_ONLY of scripts/ios-shots.sh, e.g. models); empty: all'
+        required: false
+        default: ''
   # After the merge: every shot (PRs take only the checked ones, scripts/ios-shots.sh SHOTS_SET).
   push:
     branches: [master]
-    paths: ['ios/**', 'mesh/**', 'scripts/mesh-ios.sh', 'scripts/mesh-go.sh', 'web/view.cases.json', 'web/connection.cases.json', 'web/picker.cases.json', 'web/quote.cases.json', 'web/multiask.cases.json', 'web/voicebubble.cases.json', 'web/serverinfo.cases.json', 'web/care.cases.json', 'web/plan.cases.json', 'web/issues.cases.json', 'web/sharetargets.cases.json', 'web/takeover.cases.json', 'server/shown.cases.json', 'server/mobile.ts', 'server/browser.ts', 'scripts/ios-shots.sh', 'native/applespeech.swift', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'mesh/**', 'scripts/mesh-ios.sh', 'scripts/mesh-go.sh', 'web/view.cases.json', 'web/connection.cases.json', 'web/picker.cases.json', 'web/quote.cases.json', 'web/modelpicker.cases.json', 'web/Logo.tsx', 'web/multiask.cases.json', 'web/voicebubble.cases.json', 'web/serverinfo.cases.json', 'web/care.cases.json', 'web/plan.cases.json', 'web/issues.cases.json', 'web/sharetargets.cases.json', 'web/takeover.cases.json', 'web/netlinks.cases.json', 'server/shown.cases.json', 'server/mobile.ts', 'server/browser.ts', 'scripts/ios-shots.sh', 'native/applespeech.swift', '.github/workflows/ios.yml']
 
 permissions:
   contents: read
@@ -123,6 +128,7 @@ jobs:
         # A PR: only the shots that are checked (about 1 min), unless it has the label ios-shots. master: all of them.
         env:
           SHOTS_SET: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ios-shots') && 'checked' || 'all' }}
+          SHOTS_ONLY: ${{ inputs.shots }}
         run: ./scripts/ios-shots.sh
       - name: Screenshots in German
         # The app in German (the person's setting `language`): a few shots named de-*.

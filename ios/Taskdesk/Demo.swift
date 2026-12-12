@@ -209,7 +209,7 @@ enum Demo {
             case "/api/tasks": return encode(s.tasks)
             case "/api/tasks/archive": return encode(["tasks": s.tasks.filter { $0["status"] as? String == "archived" }, "next": NSNull()] as [String: Any])
             case "/api/me": return encode(s.me)
-            case "/api/models": return encode([["provider": "claude", "id": "claude-opus-5-5", "label": "Opus 5.5"], ["provider": "claude", "id": "claude-sonnet-5-5", "label": "Sonnet 5.5"]])
+            case "/api/models": return encode([["provider": "claude", "id": "claude-opus-5-5", "label": "Opus 5.5", "isDefault": true], ["provider": "claude", "id": "claude-sonnet-5-5", "label": "Sonnet 5.5"]])
             case "/api/todos": return encode(["todos": s.todos, "groups": s.groups])
             case "/api/issues": return encode(["issues": s.issues, "groups": s.issueGroups, "labels": s.issueLabels, "people": [["id": "demo", "name": "Alice"]], "me": "demo"])
             case "/api/bots": return encode(s.me["multiplayer"] as? Bool == true ? s.bots : [Any]())
@@ -220,6 +220,7 @@ enum Demo {
             case "/api/accounts": return encode([["id": "a1", "email": "alice@example.com", "plan": "Max", "active": true,
                                                   "usage": ["fiveHour": ["pct": 42, "resetsAt": now + 2 * 3_600_000], "sevenDay": ["pct": 71, "resetsAt": now + 3 * 86_400_000]]]])
             case "/api/providers": return encode(["providers": [["id": "claude", "kind": "claude", "name": "Claude", "ready": true, "status": "ok"]]])
+            case "/api/settings/favorites": return encode(["favorites": s.me["favorites"] ?? [Any]()])
             case "/api/usage": return usage(now)
             case "/api/folders": return encode(["api", "web-app", "admin", "infra", "docs"].enumerated().map { ["path": dir + $1, "recent": $0 < 2] })
             case "/api/places": return encode([["id": "auto", "name": "Auto", "default": true], ["id": "server", "name": "This server", "default": false, "tasks": 3, "status": ["ok": true, "memAvailableMb": 41_000, "memTotalMb": 64_000]]])
@@ -234,6 +235,7 @@ enum Demo {
         case "/api/push", "/api/push/remove": return ok
         case "/api/settings/working-chip": s.me["workingChip"] = b["on"] as? Bool == true; return encode(["on": s.me["workingChip"]!])
         case "/api/settings/voice": return encode(["on": false])
+        case "/api/settings/favorites": s.me["favorites"] = b["favorites"] ?? [Any](); return encode(["favorites": s.me["favorites"]!])
         case "/api/settings/language": s.me["language"] = b["language"] as? String ?? "en"; return encode(["language": s.me["language"]!])
         // Bug reports: nothing leaves the demo; a sent one shows in the list as kept.
         case "/api/settings/bug-offers": s.bugOffers = b["on"] as? Bool == true; return encode(["on": s.bugOffers])

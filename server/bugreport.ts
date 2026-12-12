@@ -20,6 +20,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { uploadMayGo } from './routes/media.ts';
+import { readSafe } from './safefile.ts';
 import { DATA_DIR, addEvent, getEvents, getTask, type ChatEvent, type Task } from './store.ts';
 import { getSettings, saveSettings } from './settings.ts';
 import { isMultiplayer, listPeople } from './people.ts';
@@ -291,7 +293,7 @@ const cleanClient = (c: ClientInfo | undefined): ClientInfo | undefined => {
 };
 
 /** A screenshot as a data URL (PNG or JPEG, checked by its first bytes, under the size limit), else null. */
-export function screenshotOf(value: unknown): string | null {
+export function screenshotOf(value: unknown, person: string | null = null): string | null {
   if (typeof value !== 'string') return null;
   let bytes: Buffer;
   let type: string;
@@ -304,8 +306,11 @@ export function screenshotOf(value: unknown): string | null {
     const uploads = path.join(DATA_DIR, 'uploads');
     try {
       const file = fs.realpathSync(path.resolve(value));
-      if (!file.startsWith(fs.realpathSync(uploads) + path.sep)) return null;
-      bytes = fs.readFileSync(file);
+      // Multiplayer: only the reporter's own upload (a report leaves the server).
+      if (!file.startsWith(fs.realpathSync(uploads) + path.sep) || !uploadMayGo(file, [person])) return null;
+      const read = readSafe(file, { maxBytes: SCREENSHOT_MAX_BYTES });
+      if (!read) return null;
+      bytes = read;
     } catch {
       return null;
     }
@@ -362,7 +367,7 @@ export function buildReport(input: BuildInput): Report {
     if (client.length || service.length) report.errors = { ...(client.length ? { client } : {}), ...(service.length ? { service } : {}) };
   }
   if (include.screenshot && input.screenshot) {
-    const shot = screenshotOf(input.screenshot);
+    const shot = screenshotOf(input.screenshot, input.person ?? null);
     if (shot) report.screenshot = shot;
   }
   return report;

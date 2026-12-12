@@ -125,7 +125,8 @@ export const DE_LOGINS: Record<string, string> = {
   'Taskdesk Chrome and the server': 'Taskdesk-Chrome und der Server',
   'A Chrome profile of its own, never your personal one. Sign in there to sites the server browser cannot sign in to (passkeys, fingerprint), then send that one site’s login to the server.':
     'Ein eigenes Chrome-Profil, nie dein persönliches. Melde dich dort bei Seiten an, bei denen sich der Server-Browser nicht anmelden kann (Passkeys, Fingerabdruck), und sende dann den Login dieser einen Seite an den Server.',
-  'Server (Taskdesk over Tailscale)': 'Server (Taskdesk über Tailscale)',
+  Server: 'Server',
+  'The server the desktop app shows': 'Der Server, den die Desktop-App zeigt',
   'Show the Taskdesk Chrome': 'Taskdesk-Chrome zeigen',
   'Open the Taskdesk Chrome': 'Taskdesk-Chrome öffnen',
   'Not running': 'Läuft nicht',
@@ -324,6 +325,7 @@ export const DE_LOGINS: Record<string, string> = {
   'Renews itself · renewed {when}': 'Erneuert sich selbst · erneuert {when}',
   'Logged in · renews itself': 'Angemeldet · erneuert sich selbst',
   'missing': 'fehlt',
+  'Key missing': 'Schlüssel fehlt',
   'works': 'funktioniert',
   'FAILED': 'FEHLGESCHLAGEN',
   'Uses a key': 'Nutzt einen Schlüssel',
@@ -345,6 +347,8 @@ export const DE_LOGINS: Record<string, string> = {
   '{name} was added, but its name is not clear; it shows in the list below.': '{name} wurde hinzugefügt, aber sein Name ist unklar; er erscheint in der Liste unten.',
   'It did not connect.': 'Die Verbindung hat nicht geklappt.',
   '{name} saved. Connectors that waited for it are set up now.': '{name} gespeichert. Konnektoren, die darauf gewartet haben, sind jetzt eingerichtet.',
+  'Sign-ins come back to {url}, and nothing outside the server has reached it yet. If a sign-in ends on a page that does not load, open its port in the firewall in front of the server.': 'Anmeldungen kommen zu {url} zurück, und von außerhalb des Servers hat es noch niemand erreicht. Wenn eine Anmeldung auf einer Seite endet, die nicht lädt, öffne seinen Port in der Firewall vor dem Server.',
+  'Sign in in your browser, then come back here: the list updates by itself.': 'Melde dich in deinem Browser an und komm dann hierher zurück: die Liste aktualisiert sich von selbst.',
   'Sign in in your browser; Taskdesk hears back by itself when you are done.': 'Melde dich in deinem Browser an; Taskdesk bekommt es von selbst mit, wenn du fertig bist.',
   'Sign in in the window that opened; it closes by itself when you are done.': 'Melde dich im geöffneten Fenster an; es schließt sich von selbst, wenn du fertig bist.',
   'The sign-in did not finish: {why}.': 'Die Anmeldung wurde nicht abgeschlossen: {why}.',
@@ -484,8 +488,8 @@ export const DE_LOGINS: Record<string, string> = {
   'Confirm on your computer (fingerprint, face or password)…': 'Bestätige an deinem Computer (Fingerabdruck, Gesicht oder Passwort)…',
   'Update Taskdesk on your computer to switch the guard there.': 'Aktualisiere Taskdesk auf deinem Computer, um den Schutz dort umzuschalten.',
   'Open Taskdesk on this Mac with this server set: it asks here once.': 'Öffne Taskdesk auf diesem Mac mit diesem Server: Er fragt hier einmal.',
-  'Keep the Taskdesk desktop app open on this computer with this server set (Tailscale on): it asks here once.':
-    'Lass die Taskdesk-Desktop-App auf diesem Computer mit diesem Server offen (Tailscale an): Sie fragt hier einmal.',
+  'Keep the Taskdesk desktop app open on this computer with this server set: it asks here once.':
+    'Lass die Taskdesk-Desktop-App auf diesem Computer mit diesem Server offen: Sie fragt hier einmal.',
   'Open the Taskdesk app on your computer (Mac, Windows or Linux) with this server set: it asks here once.':
     'Öffne die Taskdesk-App auf deinem Computer (Mac, Windows oder Linux) mit diesem Server: Sie fragt hier einmal.',
   'Trust it and see the log in Taskdesk on the server': 'Vertraue ihm und sieh das Protokoll in Taskdesk auf dem Server',

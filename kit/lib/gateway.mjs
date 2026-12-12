@@ -9,7 +9,8 @@
 // - HTTP connectors with a key (Linear, GitHub) are passed through with their headers filled in here.
 // - HTTP connectors with an OAuth login are passed through with this server's login (gateway-logins.json, 600).
 //   Only the gateway refreshes those tokens, so no other machine ever holds a refresh token that could go stale.
-// It listens on 127.0.0.1 and the Tailscale address only, never on a public interface. Zero dependencies.
+// It listens on 127.0.0.1 and the Tailscale address only, never on a public interface (on the Taskdesk network the
+// computer reaches it through Taskdesk, server/gatewayroute.ts). Zero dependencies.
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -648,11 +649,20 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
   }
 }
 
-/** For the systemd unit: waits for the Tailscale address (tailscaled may come up later), then serves. */
-export async function serveWhenReady({ port = gatewayPort() } = {}) {
-  if (!tailnetAddresses().length) console.error('gateway: waiting up to 5 minutes for a Tailscale address')
-  for (let i = 0; !tailnetAddresses().length && i < 60; i++) await new Promise(r => setTimeout(r, 5000))
-  if (!tailnetAddresses().length) console.error('gateway: no Tailscale address; serving on 127.0.0.1 only')
+/** Whether this machine has Tailscale at all (its command in a system folder). A server only on the Taskdesk network
+ * has none: its people reach the gateway through Taskdesk (server/gatewayroute.ts), on loopback. */
+export function hasTailscale(exists = fs.existsSync) {
+  return ['/usr/bin/tailscale', '/usr/sbin/tailscale', '/usr/local/bin/tailscale'].some(f => exists(f))
+}
+
+/** For the systemd unit: waits for the Tailscale address (tailscaled may come up later), then serves. Without Tailscale
+ * (a server only on the Taskdesk network) at once on loopback. */
+export async function serveWhenReady({ port = gatewayPort(), tailscale = hasTailscale() } = {}) {
+  if (tailscale) {
+    if (!tailnetAddresses().length) console.error('gateway: waiting up to 5 minutes for a Tailscale address')
+    for (let i = 0; !tailnetAddresses().length && i < 60; i++) await new Promise(r => setTimeout(r, 5000))
+    if (!tailnetAddresses().length) console.error('gateway: no Tailscale address; serving on 127.0.0.1 only')
+  }
   const me = ownPerson()
   if (!me) throw new Error(`gateway: no person in ${GATEWAY_FILE} (export-to --user td-<person> writes it)`)
   const g = serve({ port, single: { name: me, dir: CONFIG_DIR } })

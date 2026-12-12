@@ -45,7 +45,7 @@ export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, tas
     try {
       child = owner
         ? runAs(owner, 'pty', ['-c', cmd], { cwd: dir, env: { TASKDESK_TASK: taskId, TASKDESK_JOB: jobId } })
-        : spawn('/bin/bash', ['-c', cmd], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.homedir(), USER: os.userInfo().username, LANG: process.env.LANG ?? 'C.UTF-8', TASKDESK_TASK: taskId, TASKDESK_JOB: jobId } });
+        : spawn('/bin/bash', ['-c', cmd], { cwd: dir, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.homedir(), USER: os.userInfo().username, LANG: process.env.LANG ?? 'C.UTF-8', TASKDESK_TASK: taskId, TASKDESK_JOB: jobId } });
     } catch (e) {
       resolve({ code: null, out: '', err: e instanceof Error ? e.message : String(e), timedOut: false });
       return;
@@ -56,15 +56,31 @@ export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, tas
     let timedOut = false;
     child.stdout?.on('data', (d: Buffer) => (out = (out + d.toString()).slice(-64_000)));
     child.stderr?.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-8_000)));
+    let settled = false;
+    let late: NodeJS.Timeout | undefined;
+    const finish = (code: number | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(late);
+      resolve({ code, out, err, timedOut });
+    };
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill('SIGKILL');
+      // Without the wrapper the command runs in a process group of its own: end all of it (a stalled `curl | jq`
+      // would keep the pipes open otherwise). The wrapper's own kill ends its whole unit.
+      if (!owner && child.pid) {
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch {
+          child.kill('SIGKILL');
+        }
+      } else child.kill('SIGKILL');
+      // A child that holds the pipes anyway does not keep the caller waiting.
+      late = setTimeout(() => finish(null), 2_000);
     }, timeout);
     child.on('error', (e: Error) => (err += e.message));
-    child.on('close', (code: number | null) => {
-      clearTimeout(timer);
-      resolve({ code, out, err, timedOut });
-    });
+    child.on('close', (code: number | null) => finish(code));
   });
 }
 

@@ -225,6 +225,8 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Scan again": "Erneut scannen",
   "Scan": "Scannen",
   "Reading what is on {name}…": "Lese, was auf {name} ist…",
+  "Read my computer": "Computer lesen",
+  "Read shows what {name} has: only names and counts. {name} asks you once to allow it. Nothing is copied until you tick parts and import.": "Lesen zeigt, was {name} hat: nur Namen und Anzahlen. {name} fragt dich einmal, ob du das erlaubst. Kopiert wird erst, wenn du Teile anhakst und importierst.",
   "Not ticked": "Nicht angehakt",
   "Import it · {key}": "Importieren · {key}",
   "Import {name}": "{name} importieren",

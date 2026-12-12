@@ -283,3 +283,29 @@ test('lowReasoningCalls: sets a session thought_level to low for short one-shot 
   ]);
   assert.deepEqual(lowReasoningCalls({ configOptions: [] }, 's1'), []);
 });
+
+test('Grok Build: xAI\'s agent, full access only in turns (one-shots stay read only), found in ~/.grok/bin', async () => {
+  const spec = agentSpec('grok-build')!;
+  assert.equal(spec.vendor, 'xai');
+  assert.equal(vendorOf('acp', 'grok-build'), 'xai');
+  assert.deepEqual(spec.args, ['agent', 'stdio']);
+  assert.ok(!spec.args.includes('--always-approve'), 'a one-shot must not run tools without asking');
+  assert.deepEqual(spec.turnMeta, { yoloMode: true });
+  assert.equal(spec.keyEnv, 'XAI_API_KEY');
+  assert.equal(pins.agents['grok-build'].cmd, 'grok');
+  // Its own installer puts it in ~/.grok/bin (not always on the service's PATH).
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-grok-'));
+  const was = { HOME: process.env.HOME, PATH: process.env.PATH };
+  try {
+    fs.mkdirSync(path.join(home, '.grok/bin'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.grok/bin/grok'), '#!/bin/sh\n', { mode: 0o755 });
+    process.env.HOME = home;
+    process.env.PATH = '/usr/bin:/bin';
+    const { acpBin } = await import('./acpprobe.ts');
+    assert.equal(acpBin(spec), path.join(home, '.grok/bin/grok'));
+  } finally {
+    process.env.HOME = was.HOME;
+    process.env.PATH = was.PATH;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

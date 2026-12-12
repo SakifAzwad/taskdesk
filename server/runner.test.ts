@@ -511,15 +511,20 @@ test('an agent starts no task itself: propose_split puts a card in the owner\'s 
 test('old sessions of the service user start fresh as the owner; uploads are copied to the owner', async () => {
   fs.mkdirSync(path.join(dir, '.claude', 'projects', '-old'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.claude', 'projects', '-old', 'old-session.jsonl'), '{}\n');
-  const up = path.join(data, 'uploads', '2026-11-19');
+  const up = path.join(data, 'uploads', 'people', 'sam', '2026-11-19');
   fs.mkdirSync(up, { recursive: true });
   fs.writeFileSync(path.join(up, 'note.txt'), 'secret note');
+  // Another person's upload named in the message is not copied: only the owner's and the writer's own files go.
+  const other = path.join(data, 'uploads', 'people', 'kim', '2026-11-19');
+  fs.mkdirSync(other, { recursive: true });
+  fs.writeFileSync(path.join(other, 'theirs.txt'), 'not yours');
   const task = ownTask('sam');
   store.updateTask(task.id, { sessionId: 'old-session' });
-  await send(task.id, `look at ${path.join(up, 'note.txt')} please`, 'continue');
+  await send(task.id, `look at ${path.join(up, 'note.txt')} and ${path.join(other, 'theirs.txt')} please`, 'continue');
   const argv = fs.readFileSync(path.join(log, `${unitForTask(task.id)}.args`), 'utf8');
   assert.ok(!argv.includes('old-session'), 'no --resume of a session the owner cannot read');
   assert.equal(fs.readFileSync(path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', '2026-11-19-note.txt'), 'utf8'), 'secret note');
+  assert.ok(!fs.existsSync(path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', '2026-11-19-theirs.txt')), "another person's upload is not copied");
 });
 
 test('back on Claude from another provider: a new session with a handover, never --resume of that provider\'s session', async () => {
@@ -702,7 +707,7 @@ test('an incognito task runs in its box: no Taskdesk prompt, tools or name; Task
   await send(normal.id, 'hello', 'continue', 'person', undefined, { person: 'sam' });
   assert.match(fs.readFileSync(path.join(log, `${unitForTask(normal.id)}.args`), 'utf8'), /--setting-sources=user,project,local/);
 
-  const up = path.join(data, 'uploads', 'u1');
+  const up = path.join(data, 'uploads', 'people', 'sam', 'u1');
   fs.mkdirSync(up, { recursive: true });
   fs.writeFileSync(path.join(up, 'note.txt'), 'file text');
   const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' }, incognito: true });

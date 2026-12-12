@@ -551,7 +551,7 @@ export const DE_APP: Record<string, string> = {
   'Live connection lost': 'Live-Verbindung verloren',
   'The server answers; the live connection comes back by itself.': 'Der Server antwortet; die Live-Verbindung kommt von selbst zurück.',
   'No connection to the server': 'Keine Verbindung zum Server',
-  'Your internet or the server\'s network (Tailscale, VPN) is down. The desktop app tells which.': 'Dein Internet oder das Netzwerk des Servers (Tailscale, VPN) ist ausgefallen. Die Desktop-App sagt, welches.',
+  'Your internet or the way to the server (the Taskdesk network, Tailscale or a VPN) is down. The desktop app tells which.': 'Dein Internet oder der Weg zum Server (das Taskdesk-Netzwerk, Tailscale oder ein VPN) ist ausgefallen. Die Desktop-App sagt, was davon.',
   'Network checks': 'Netzwerkprüfungen',
   'View only': 'Nur ansehen',
   'trying again in {n} s': 'neuer Versuch in {n} s',

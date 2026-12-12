@@ -29,6 +29,7 @@ import { type AskEv, answerFirst, commandNotShown, leftOutOfCard, leftOutText, r
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addPreview, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval, renewOption } from './approval.ts';
+import { parseWatch, type CardWatch } from './cardwatch.ts';
 import { askBeforeAnswer, closableAsks, questionOnlyDone, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { jobConnectors } from './schedgate.ts';
 import { addJob, checkCron } from './addjob.ts';
@@ -59,7 +60,7 @@ const prRefused = new Map<string, Set<string>>();
 /** Active non-Bot schedule sets report_done already turned back once, per task (prevents looping when intentional). */
 const scheduleRefused = new Map<string, string>();
 import { memoryChanged, memoryMode, memoryOp, whoOf } from './memory.ts';
-import { notDoneWhilePrOpen } from './prompts.ts';
+import { meshNet, notDoneWhilePrOpen, pagesByUrl } from './prompts.ts';
 
 /** What a tool call changes of the running turn: the card it showed, or the done report. */
 
@@ -84,7 +85,10 @@ const text = (t: string, isError = false): ToolResult => ({ content: [{ type: 't
 
 const linkSchema = z.object({ label: z.string(), url: z.string() });
 /** Card links that open in the preview next to the chat (web/links.ts `previewable`). */
-const PREVIEW_LINKS = (n: string) => `A tailnet page (https://….ts.net) or a page on ${n}'s computer (http://localhost) opens in the preview next to the chat with one click.`;
+const PREVIEW_LINKS = (n: string) =>
+  meshNet()
+    ? `A share link of this server (taskdesk://netshare/<id>, from \`share_port\` or the dev server start call; never a .ts.net address) or a page on ${n}'s computer (http://localhost) opens in the preview next to the chat with one click, also on ${n}'s phone.`
+    : `A tailnet page (https://….ts.net) or a page on ${n}'s computer (http://localhost) opens in the preview next to the chat with one click.`;
 /** A workflow task gets no reminder of its own: later work is split off, and that needs the work in words. */
 const WORKFLOW_REMIND_NEEDS_TEXT = 'This is a workflow task: it keeps only its recurring runs and gets no reminder of its own. Give the reminder a `text` that stands on its own (what to do then, with the background it needs); Taskdesk then puts it into a task of its own that waits until then and starts with that text.';
 
@@ -176,6 +180,7 @@ async function api(): Promise<Router> {
     import('./routes/computerimport.ts'),
     import('./routes/joinhandover.ts'),
     import('./routes/sessionimport.ts'),
+    import('./routes/secrets.ts'),
   ]);
   for (const m of mods) m.register(r);
   router = r;
@@ -367,9 +372,13 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
               browser: z
                 .string()
                 .optional()
-                .describe(`Server only: the sign-in page (https://…) when ${n} must sign in to a site in the server browser. The card opens the live view on it and gets a "Signed in" button; never ask for the password itself.`),
+                .describe(`Server only: the sign-in page (https://…) when ${n} must sign in to a site in the server browser. The card opens the live view on it and gets a "Signed in" button; never ask for the password itself. Taskdesk watches the task's tab and answers the card by itself once it left the sign-in pages, so ${n} need not click.`),
             }
           : {}),
+        watch: z
+          .string()
+          .optional()
+          .describe(`A shell command that exits 0 once the step on this card worked (a sign-in, an OAuth consent, a CLI login, a key stored), e.g. \`gh auth status\`, \`test -s ~/.config/x/token.json\`, \`curl -sf https://api.example.com/me -H "Authorization: Bearer $(taskdesk secret get X)"\`. Taskdesk runs it as ${n} in this task's folder every few seconds while the card is open (20 s at most per run, no output to the card) and, once it exits 0, answers the card and sends you a message to go on, so ${n} need not come back to click. Give one whenever a command can tell the step worked; it must exit non-0 before. Leave it out when nothing can tell.`),
       },
       async (args) => {
         const badAt = (args.options ?? []).find((o) => o.kind === 'remind' && (!o.at || remindAtOf(o.at) === null));
@@ -407,12 +416,18 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const approval = args.approval === undefined ? null : parseApproval(args.approval);
         if (typeof approval === 'string') return text(`${approval} Call ask_user again.`, true);
         const approvalOption = approval ? [approvedOption(n), renewOption(n)] : [];
+        const watchCmd = args.watch === undefined || args.watch === '' ? null : parseWatch(args.watch);
+        if (watchCmd && typeof watchCmd === 'object') return text(`${watchCmd.error} Call ask_user again.`, true);
+        // The command runs on this machine: a task on another place (SSH, the person's computer) would check the wrong one.
+        if (watchCmd && getTask(taskId)?.place) return text(`watch runs only for tasks on this ${isServer() ? 'server' : 'computer'}; this task runs elsewhere. Leave watch out (check the state yourself later and close the card with close_question) and call ask_user again.`, true);
+        const cardWatch: CardWatch | null = watchCmd || login ? { ...(watchCmd ? { command: watchCmd, owner: getTask(taskId)?.owner ?? null } : {}), ...(login ? { browser: true } : {}) } : null;
         const ev = addEvent(taskId, {
           kind: 'ask',
           question: args.question,
           context: args.context,
           ...(login ? { browser: login } : {}),
           ...(approval ? { approval } : {}),
+          ...(cardWatch ? { watch: cardWatch } : {}),
           options: [...approvalOption, ...loginOption, ...(args.offer && args.options?.length ? [args.options[0] as Option, NOT_NOW] : ((args.options ?? []) as Option[]))],
           ...(args.multi ? { multi: true } : {}),
           ...(args.more?.length && args.options?.length ? { more: args.more.map((q) => ({ question: q.question, options: q.options as Option[], ...(q.multi ? { multi: true } : {}) })) } : {}),
@@ -453,7 +468,11 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const replaced = older.length
           ? `\nOnly one card is open at a time, so this card replaced your earlier open ${older.length === 1 ? 'card' : 'cards'}:\n${older.map((a) => `- ${a.question}`).join('\n')}\nIf ${n} must still answer one of them and this card does not ask it, call ask_user once more with everything on one card. Else end your turn.`
           : '';
-        const watch = approval?.check ? ` Taskdesk asks ${approval.check} while the card is open and sends you a message as soon as it answers 2xx (the card then closes by itself).` : approval ? ` There is no \`check\` address, so nothing closes the card by itself: when you see the approval went through, close the card with close_question.` : '';
+        const selfWatch = [
+          watchCmd ? ` Taskdesk runs your watch \`${watchCmd.length > 120 ? `${watchCmd.slice(0, 120)}…` : watchCmd}\` every few seconds and, once it exits 0, closes the card and sends you a message to go on.` : '',
+          login ? ` Taskdesk watches your server-browser tab: once ${n}'s sign-in left the sign-in pages, it closes the card and sends you a message to check it and go on.` : '',
+        ].join('');
+        const watch = selfWatch + (approval?.check ? ` Taskdesk asks ${approval.check} while the card is open and sends you a message as soon as it answers 2xx (the card then closes by itself).` : approval ? ` There is no \`check\` address, so nothing closes the card by itself: when you see the approval went through, close the card with close_question.` : '');
         const life = approval
           ? approval.expires
             ? ` The card says the request expired after ${new Date(approval.expires).toISOString()}; when ${n} then picks "New request", make a new one and put the card up again.`
@@ -820,7 +839,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'ui',
-      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId: another task shows ${n} a note with an Open it button, it never switches the window away from this task, so name the task in your answer too), "open_artifact" (taskId default this task (another task's preview waits there, with a note; the window stays on this task), url or path, label: opens the preview next to the chat, the way to show ${n} a page you built (before your card or report); \`path\` (or an absolute path as the url): a file or folder of yours (HTML, SVG, PDF, images, Markdown, text; a folder opens its index.html): Taskdesk serves it itself with the files next to it, no server or port needed; \`url\`: claude.ai artifacts, pages on ${n}'s computer (http://localhost:<port>) and tailnet pages (https://<host>.<tailnet>.ts.net); other pages get an "Open in your browser" note; \`url\` "#/settings/<section>" (e.g. #/settings/behavior, connectors, accounts, places, memory) opens Taskdesk's own Settings on that section beside the chat, when ${n} must change a setting there while reading this task; it stays when ${n} switches tasks; when ${n} closes it, a Preview chip in the task's header and V open the same page again until the next open_artifact), "close_artifact" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there; only when ${n} must act in it themselves (a sign-in only they can do, a captcha); a page to read, like a Google Doc or a dashboard, goes to ${n} as a link in your message instead), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: any command of the ⌘K palette or the app menu, e.g. search, reply, remind, unremind, undo, archive, stop, unschedule, links, artifact, terminal, rename, tile, panel, account, help, palette; commands that leave this task (next, prev, new, side chats, back/forward) do nothing: only ${n} moves to another task).`,
+      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId: another task shows ${n} a note with an Open it button, it never switches the window away from this task, so name the task in your answer too), "open_artifact" (taskId default this task (another task's preview waits there, with a note; the window stays on this task), url or path, label: opens the preview next to the chat, the way to show ${n} a page you built (before your card or report); \`path\` (or an absolute path as the url): a file or folder of yours (HTML, SVG, PDF, Word, Excel, PowerPoint, CSV, images, Markdown, text; a folder opens its index.html): Taskdesk serves it itself with the files next to it, no server or port needed; \`url\`: claude.ai artifacts, ${pagesByUrl(n)}; other pages get an "Open in your browser" note; \`url\` "#/settings/<section>" (e.g. #/settings/behavior, connectors, accounts, places, memory) opens Taskdesk's own Settings on that section beside the chat, when ${n} must change a setting there while reading this task; it stays when ${n} switches tasks; when ${n} closes it, a Preview chip in the task's header and V open the same page again until the next open_artifact), "close_artifact" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there; only when ${n} must act in it themselves (a sign-in only they can do, a captcha); a page to read, like a Google Doc or a dashboard, goes to ${n} as a link in your message instead), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: any command of the ⌘K palette or the app menu, e.g. search, reply, remind, unremind, undo, archive, stop, unschedule, links, artifact, terminal, rename, tile, panel, account, help, palette; commands that leave this task (next, prev, new, side chats, back/forward) do nothing: only ${n} moves to another task).`,
       {
         action: z.enum(['select_task', 'open_artifact', 'close_artifact', 'open_browser', 'close_browser', 'set_view', 'panel', 'command']),
         taskId: z.string().optional(),
@@ -861,7 +880,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'share_port',
-      `Publish a local TCP port running on this server (e.g. a dev server on 5173 or a dashboard) as a network-only share link (/s/<id>/ and taskdesk://share/<id>) that only devices on this server's network can open. Scoped to ${n} by default, or also to named people on this server (\`people\`). Use \`action: "stop"\` with \`id\` when done.`,
+      `Publish a local TCP port running on this server (e.g. a dev server on 5173 or a dashboard) as a network-only share link (taskdesk://netshare/<id>; open it with \`ui\` open_artifact and put it on cards: the desktop app, the browser and the phone app open it) that only devices on this server's network can open. Scoped to ${n} by default, or also to named people on this server (\`people\`). Use \`action: "stop"\` with \`id\` when done.`,
       {
         action: z.enum(['share', 'stop']).optional().describe('"share" (default) publishes a port; "stop" ends an existing share link by id'),
         port: z.number().int().min(1024).max(65535).optional().describe('Local port on 127.0.0.1 to publish (required for action "share")'),
@@ -884,7 +903,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         try {
           const blocked = [Number(process.env.TASKDESK_PORT || 5270), Number(process.env.TASKDESK_MOBILE_PORT || 5272)].filter((p) => Number.isInteger(p) && p > 0);
           const share = createShare({ port: args.port, label: args.label, owner, people: args.people, task: taskId, blockedPorts: blocked, multi });
-          return text(`Shared port ${share.port} (${share.label}) on the network: ${sharePath(share.id)} (${shareDeepLink(share.id)}). Scope: ${share.people.length ? `${owner || 'owner'} + ${share.people.join(', ')}` : 'owner only'}. Stop with share_port action "stop" id "${share.id}".`);
+          return text(`Shared port ${share.port} (${share.label}) on the network: ${shareDeepLink(share.id)} (on this server also ${sharePath(share.id)}). Scope: ${share.people.length ? `${owner || 'owner'} + ${share.people.join(', ')}` : 'owner only'}. Stop with share_port action "stop" id "${share.id}".`);
         } catch (e) {
           return text((e as Error).message, true);
         }

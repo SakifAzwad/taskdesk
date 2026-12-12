@@ -32,7 +32,7 @@ When you add a remote server, taskdesk reads its public OAuth metadata and tells
 - **browser login:** run `/mcp` in Claude Code, pick the server, Authenticate. The login is stored on this Mac, not in the claude.ai account.
 - **needs an OAuth app of your own:** the service doesn't let apps register themselves (Slack, HubSpot, GitHub, DocuSign). Use the recipe if there is one, or see [Own OAuth app](#own-oauth-app) (or [Client metadata document](#client-metadata-document) when the service takes one).
   GitHub is one login for everything: `taskdesk github login` signs in through Taskdesk's GitHub App, limited to the repositories you pick, for git, `gh` and the connector alike. The login adds the connector `github` (GitHub's own MCP server, `Authorization: Bearer ${GITHUB_APP_TOKEN}`): `GITHUB_APP_TOKEN` is not a stored key but the app's current token, read from `github-app.json` at every call and renewed by Taskdesk every 30 minutes. One per person, across all your organizations: it removes any other connector to GitHub's MCP server and the keys only those used (a personal access token reaches every repository). Your own GitHub App instead of Taskdesk's: `taskdesk github app set --slug <slug> --client-id <Iv23…>` (or Settings › GitHub; changing it signs you out, then sign in again), [docs/github-app.md](../../docs/github-app.md).
-- **key:** `add` asks for it with hidden input and stores it in the Keychain.
+- **key:** `add` asks for it with hidden input and stores it in your vaults (Settings › Secrets, [docs/secrets.md](../../docs/secrets.md)); without Taskdesk running, in the kit's own store (the Keychain on a Mac).
 
 Local packages from the registry declare the keys they need; `add` asks for exactly those.
 
@@ -165,7 +165,7 @@ While the client is not verified by Google, the login shows a warning once: clic
 
 ### Own OAuth app
 
-Some vendors (Asana, Box, Zoom, MongoDB, PagerDuty, DocuSign) only accept OAuth apps registered with them. Create an app in their developer console with the redirect URL of your sign-in (on a Taskdesk server: `https://<server>/oauth/cb/<your person id>/<connector name>`; on your own computer: `http://localhost:8765/callback`), keep its client secret in the key store, then add the connector with the app's id:
+Some vendors (Asana, Box, Zoom, MongoDB, PagerDuty, DocuSign) only accept OAuth apps registered with them. Create an app in their developer console with the redirect URL of your sign-in (on a Taskdesk server: the one its Connectors page shows, `GET /api/logins/redirect?name=<connector>`; with the Taskdesk network that is the server's own sign-in address `https://<network name>:8444/oauth/cb/<your person id>/<connector name>`, else `https://<server>/oauth/cb/<your person id>/<connector name>`; on your own computer: `http://localhost:8765/callback`), keep its client secret in the key store, then add the connector with the app's id:
 
 ```bash
 taskdesk secret set ZOOM_OAUTH_CLIENT_SECRET
@@ -173,6 +173,8 @@ taskdesk add https://mcp.zoom.us/mcp/meeting/streamable --name zoom --client-id 
 ```
 
 The gateway then signs in with that app instead of registering one. In Taskdesk, Connect on such a service starts a task that does all of this for you.
+
+The redirect changes once when a server gets its own sign-in address (the Taskdesk network's public name on port 8444, docs/mesh.md "Sign-ins", replaces the public name it used before): add the new address to the app (keep the old one: the desktop app still uses the public name, or its own loopback listener, when it offers one), or the provider refuses the next sign-in from a phone or browser with a redirect mismatch. A client the gateway registered by itself needs nothing: it keeps one client per redirect and registers a new one for the new address.
 
 ### Client metadata document
 
@@ -182,14 +184,14 @@ Some services (ElevenLabs) let no app register and have no developer console, bu
 {
   "client_id": "https://you.github.io/taskdesk-oauth/elevenlabs.json",
   "client_name": "Taskdesk",
-  "redirect_uris": ["https://<server>/oauth/cb/<your person id>/elevenlabs", "http://localhost:53682/callback"],
+  "redirect_uris": ["https://<network name>:8444/oauth/cb/<your person id>/elevenlabs", "http://localhost:53682/callback"],
   "grant_types": ["authorization_code", "refresh_token"],
   "response_types": ["code"],
   "token_endpoint_auth_method": "none"
 }
 ```
 
-`client_id` is the file's own address; the redirects are the server's sign-in (it may be a tailnet name: only the browser goes there) and `taskdesk gateway login` on your own computer. Then add the connector with that address as its client id (no secret):
+`client_id` is the file's own address; the redirects are the server's sign-in (the one the Connectors page shows: on a server with the Taskdesk network its own sign-in address on port 8444, else its public name, which may be a tailnet name: only the browser goes there; when the server's address changes, list the new one too) and `taskdesk gateway login` on your own computer. Then add the connector with that address as its client id (no secret):
 
 ```bash
 taskdesk add https://api.us.elevenlabs.io/v1/mcp --name elevenlabs --client-id https://you.github.io/taskdesk-oauth/elevenlabs.json

@@ -2,6 +2,7 @@
 // scope. Keys are filled in only when Claude Code connects: HTTP servers get their headers from
 // `taskdesk headers <name>` (headersHelper), local servers are started by `taskdesk run <name>`.
 // So ~/.claude.json never holds a key, and nothing depends on the claude.ai account.
+import { mayCall, proxyHeaders, readLive } from './meshlive.mjs'
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -387,13 +388,33 @@ export function applyAll() {
 }
 
 /**
+ * The headers for the gateway: its key, and on the Taskdesk network (the gateway is the desktop app's proxy,
+ * lib/meshlive.mjs) the proxy's secret, read at every call (Claude Code runs the helper at each connect; the secret
+ * changes with every start of the app).
+ */
+export function gatewayHeaders(token, { url = serverMode(), live = readLive() } = {}) {
+  // The app's proxy address with no running app behind it: whatever listens there now must not get the key.
+  if (!mayCall(url, live)) throw new Error('taskdesk: the gateway is the desktop app\'s Taskdesk network; open the desktop app')
+  return { Authorization: `Bearer ${token}`, ...proxyHeaders(url, live) }
+}
+
+/**
  * headersHelper: prints the connector's headers as JSON. `gateway`: the headers for this person's own gateway
  * (`taskdesk headers <name> --gateway`), whatever the connector is here: a Taskdesk server points a session at the
  * gateway also for connectors this kit runs itself (a fresh scheduled run, a folder rule), and the gateway only
  * takes its bearer key.
  */
 export function printHeaders(name, { gateway = false } = {}) {
-  if (gateway || viaGateway(loadConnectors()[name] ?? {})) return process.stdout.write(JSON.stringify({ Authorization: `Bearer ${getSecret(GATEWAY_TOKEN) ?? fail(`taskdesk: key ${GATEWAY_TOKEN} missing`, 3)}` }))
+  if (gateway || viaGateway(loadConnectors()[name] ?? {})) {
+    const token = getSecret(GATEWAY_TOKEN) ?? fail(`taskdesk: key ${GATEWAY_TOKEN} missing`, 3)
+    let headers
+    try {
+      headers = gatewayHeaders(token)
+    } catch (e) {
+      fail(e.message, 3)
+    }
+    return process.stdout.write(JSON.stringify(headers))
+  }
   const c = loadConnectors()[name] ?? fail(`taskdesk: no connector ${name}`, 2)
   const headers = {}
   for (const [k, v] of Object.entries(c.headers ?? {})) headers[k] = fill(v, n => getSecret(n) ?? fail(`taskdesk: key ${n} missing`, 3))

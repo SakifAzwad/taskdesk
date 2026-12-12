@@ -117,9 +117,9 @@ export function ModelPicker({
   const tr = useT();
   const [favs, toggleFav] = useFavorites();
   const [q, setQ] = useState('');
-  const [tab, setTab] = useState<string>(() => initialTab({ providers, favs, current, only, auto }));
-  const [open, setOpen] = useState<Set<string>>(new Set());
   const [recents] = useState(readRecents);
+  const [tab, setTab] = useState<string>(() => initialTab({ providers, favs, recents, current, only, auto }));
+  const [open, setOpen] = useState<Set<string>>(new Set());
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);

@@ -97,6 +97,8 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** A connector's sign-in page sent the browser back (taskdesk://logins): the Connectors page shows how it went. */
     val loginReturn = MutableStateFlow<LoginReturn?>(null)
     val providers = MutableStateFlow<List<ProviderUsage>>(emptyList())
+    /** The model picker's favourites (GET /api/settings/favorites, the same list on every device). */
+    val favorites = MutableStateFlow<List<ModelRows.Pick>>(emptyList())
     /** What New task opens with: a share sent to New task ("Share to…"), or a new task that did not start. */
     val shared = MutableStateFlow<Shared?>(null)
     /** What another app shared to Taskdesk (the share sheet), while "Share to…" (ui/SharePickerScreen.kt) asks where it goes. */
@@ -207,7 +209,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 failedKey = j.key
                 MeshNode.forget(link)
-                joinError.value = tr("{error} Join codes work once and for 30 minutes: make a new one in Settings › Taskdesk network › Add a phone.",
+                joinError.value = tr("{error} Join codes work once and for 30 minutes: make a new one in Settings › Places › Taskdesk network › Add a phone.",
                     "error" to (e.message ?: tr("Could not join")).trimEnd().let { if (it.endsWith('.')) it else "$it." })
             } finally {
                 joining.value = false
@@ -480,9 +482,20 @@ class Store(app: Application) : AndroidViewModel(app) {
         val p = pairing.value ?: return
         viewModelScope.launch {
             runCatching { models.value = Api(p).models() }
-            // Their names for the picker's headings.
+            // Their names and logos for the picker's tabs.
             if (providers.value.isEmpty()) runCatching { providers.value = Api(p).providers() }
         }
+        // An older server has no favourites route: the picker works without them.
+        viewModelScope.launch { runCatching { favorites.value = Api(p).favorites() } }
+    }
+
+    /** ♥ on a model row: add or remove it, the whole list saved; back as it was when the save fails. */
+    fun toggleFavorite(f: ModelRows.Pick) {
+        val p = pairing.value ?: return
+        val was = favorites.value
+        val next = if (f in was) was - f else was + f
+        favorites.value = next
+        viewModelScope.launch { runCatching { Api(p).setFavorites(next) }.onFailure { favorites.value = was } }
     }
 
     /** Shared server: the people and the broken logins (read with /api/me and when Settings opens). */

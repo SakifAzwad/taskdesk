@@ -57,9 +57,9 @@ const ENDED = ['joined', 'gone', 'tampered', 'expired', 'noreport'];
 
 /**
  * `warn`/`setWarn`: the "Only on this computer?" dialog (the tour's Skip opens it too). `onHere`: this computer after
- * all, the tour goes on as before.
+ * all, the tour goes on as before; without it (the Windows app's own start page, web/where.tsx) there is no such choice.
  */
-export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn: boolean; setWarn: (on: boolean) => void }) {
+export function WhereFlow({ onHere, warn, setWarn }: { onHere?: () => void; warn: boolean; setWarn: (on: boolean) => void }) {
   const tr = useT();
   const tn = useTN();
   const [part, setPart] = useState<Part>('pick');
@@ -231,7 +231,7 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
       if (part === 'pick') {
         if (e.key === '1' || e.key === 'Enter') return act(pickServer);
         if (e.key === '2') return act(() => window.open(CLOUD_URL, '_blank', 'noopener'));
-        if (k === 'h' || e.key === 'Escape') return act(() => setWarn(true));
+        if (onHere && (k === 'h' || e.key === 'Escape')) return act(() => setWarn(true));
       } else if (part === 'server') {
         if (e.key === '1') return act(() => setOpt('new'));
         if (e.key === '2') return act(() => setOpt('join'));
@@ -286,9 +286,14 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
           {/* The app's service starts with the app, so macOS has shown its background notice by now (its Login Items). */}
           {onMac && <p className="tour-note">{tr('macOS may show a notice that Taskdesk can run in the background. That is expected: it keeps your agents working while the window is closed.')}</p>}
           <div className="tour-foot">
-            <Button variant="ghost" size="sm" className="tw-local" kbd="H" onClick={() => setWarn(true)} tip={tr('Agents run only while this computer is on (H)')}>
-              {tr('Not recommended: only use Taskdesk on this computer for now')}
-            </Button>
+            {/* Without onHere (the Windows app, web/where.tsx: no service of its own) there is no "this computer". */}
+            {onHere ? (
+              <Button variant="ghost" size="sm" className="tw-local" kbd="H" onClick={() => setWarn(true)} tip={tr('Agents run only while this computer is on (H)')}>
+                {tr('Not recommended: only use Taskdesk on this computer for now')}
+              </Button>
+            ) : (
+              <span />
+            )}
             <Button variant="primary" kbd="↵" onClick={pickServer}>
               {tr('Continue')}
             </Button>
@@ -528,7 +533,7 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
         </section>
       )}
 
-      {warn && (
+      {warn && onHere && (
         <Dialog onClose={pickServer} className="tw-warn" aria-label={tr('Only on this computer?')}>
           <h2>{tr('Only on this computer?')}</h2>
           <ul className="tw-warn-list">
