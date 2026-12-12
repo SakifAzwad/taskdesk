@@ -21,12 +21,12 @@ import { acpAuthMethods, type AcpAuthMethod } from './loginmethods.ts';
 const perPerson = () => isMultiplayer();
 
 /** The agent's CLI here: on a shared server the pinned one (the wrapper runs only that); else a person's own install
- *  first (~/.local/bin, Homebrew, the PATH), then the pinned one. TASKDESK_ACP_<ID>_BIN points a test at a stand-in. */
+ *  first (~/.local/bin, the agent's own folders in the home (`homeBins`), Homebrew, the PATH), then the pinned one. TASKDESK_ACP_<ID>_BIN points a test at a stand-in. */
 export function acpBin(spec: AcpAgentSpec): string | null {
   const override = process.env[`TASKDESK_ACP_${spec.id.toUpperCase().replace(/-/g, '_')}_BIN`];
   if (override) return fs.existsSync(override) ? override : null;
   if (perPerson()) return fs.existsSync(spec.system) ? spec.system : null;
-  const dirs = [path.join(os.homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', ...(process.env.PATH ?? '').split(':').filter(Boolean)];
+  const dirs = [path.join(os.homedir(), '.local/bin'), ...(spec.homeBins ?? []).map((d) => path.join(os.homedir(), d)), '/opt/homebrew/bin', '/usr/local/bin', ...(process.env.PATH ?? '').split(':').filter(Boolean)];
   for (const d of dirs) if (fs.existsSync(path.join(d, spec.bin))) return path.join(d, spec.bin);
   return fs.existsSync(spec.system) ? spec.system : null;
 }

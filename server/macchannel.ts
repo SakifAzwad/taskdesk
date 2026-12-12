@@ -315,7 +315,7 @@ export async function identify(req: http.IncomingMessage, ctx: Ctx): Promise<Mac
     return { id: 'test-mac', name: process.env.TASKDESK_DEMO_MAC_NAME || 'test-mac' };
   }
   // Only serve's socket (TASKDESK_SOCKET): there X-Forwarded-For is serve's. Not the TCP port, not the admin socket.
-  if (!viaServe(req)) return 'Connect through the server’s Tailscale address.';
+  if (!viaServe(req)) return 'Connect through the server’s private network (the Taskdesk network or its Tailscale address).';
   const ip = forwardedFor(req);
   if (!ip) return 'No client address.';
   const w = await whois(ip);
@@ -1269,7 +1269,10 @@ export function askMacCard(taskId: string, why: string, cmd: Command, offline: b
 // ---------------------------------------------------------------------------------------------------------------
 // Running
 
-export type MacCommand = { command: string; cwd?: string; action?: MacAction; secret?: boolean; timeoutMs?: number; mac?: string };
+/** What Taskdesk's own step is for, so the computer's question names it in plain words instead of only the script
+ *  (electron/computeragent.cjs `confirmText`: a fixed list, the server sends no free text). */
+export type MacPurpose = 'import-scan' | 'import-copy';
+export type MacCommand = { command: string; cwd?: string; action?: MacAction; secret?: boolean; timeoutMs?: number; mac?: string; purpose?: MacPurpose };
 
 /** Runs one command (or action) on the person's Mac (a specific one via `cmd.mac`, else the default Mac) and logs it. Never throws: errors come back in the result. */
 export async function runOnMac(person: string | null, taskId: string, cmd: MacCommand, approvedBy: string): Promise<MacResult> {
@@ -1290,6 +1293,7 @@ export async function runOnMac(person: string | null, taskId: string, cmd: MacCo
     const base = cmd.action
       ? { t: 'action', id, name: cmd.action.name, args: cmd.action.args ?? {} }
       : { t: 'run', id, command: cmd.command, ...(cmd.cwd ? { cwd: cmd.cwd } : {}) };
+    if (cmd.purpose) Object.assign(base, { purpose: cmd.purpose });
     const context = jobContext(person, taskId);
     // Mac guard: the grant of this task for this Mac (asked on the Mac / iPhone when there is none).
     const scope = scopeOf(base);
@@ -1692,6 +1696,8 @@ export type MacSpawn = {
   /** 'tool': an MCP server (Cua Driver, …): keeps the Mac awake only while used (awakelease.ts). 'agent': another
    *  agent's session (Antigravity, an ACP agent), which gets its own key and settings (macagent.ts agentEnvOk). */
   kind?: 'session' | 'tool' | 'agent';
+  /** Taskdesk's own step: the computer's question says what it is for (MacPurpose). */
+  purpose?: MacPurpose;
 };
 
 /** Starts a process on the person's Mac. Never throws: when it cannot start, the process ends with an error. */
@@ -1714,7 +1720,7 @@ export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
   conn.procs.set(id, p);
   const started = Date.now();
   p.once('exit', (code: number | null) => log({ at: started, person: keyOf(person), taskId: o.taskId, command: o.label, mac: conn.host, approvedBy: 'task on the computer', exitCode: code, ms: Date.now() - started }));
-  const msg = { t: 'spawn', id, argv: o.argv, ...(o.kind ? { kind: o.kind } : {}), ...(o.script ? { script: o.script } : {}), cwd: o.cwd, env: o.env ?? {}, ...jobContext(person, o.taskId) };
+  const msg = { t: 'spawn', id, argv: o.argv, ...(o.kind ? { kind: o.kind } : {}), ...(o.script ? { script: o.script } : {}), ...(o.purpose ? { purpose: o.purpose } : {}), cwd: o.cwd, env: o.env ?? {}, ...jobContext(person, o.taskId) };
   // Mac guard: the grant of this task for this Mac first (asked on the Mac / iPhone when there is none); stdin waits in the meantime.
   // Without a guard on that Mac it starts at once, as before.
   const scope = macGuardOf(person, macId)?.on ? scopeOf(msg) : null;

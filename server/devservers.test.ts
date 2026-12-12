@@ -97,3 +97,30 @@ test('readLaunch prefers .taskdesk/launch.json and falls back to .claude/launch.
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('devShare: on the Taskdesk network a dev server gets one share link (the same across restarts) with its tailnet address', async () => {
+  const { devShare } = await import('./devservers.ts');
+  const { getShare, deleteShare, listShares } = await import('./meshshare.ts');
+  const mesh = { TASKDESK_MESH_CONTROL: 'https://mesh.example.com', TASKDESK_MESH_NAME: 'taskdesk.mesh.internal' } as NodeJS.ProcessEnv;
+  const task = { id: 'devshare-test', owner: undefined };
+  assert.equal(devShare(task, 'web', 5199, null, { create: true, env: {} }), null, 'no Taskdesk network: no share');
+  assert.equal(devShare(task, 'web', undefined, null, { create: true, env: mesh }), null, 'no port: no share');
+  const a = devShare(task, 'web', 5199, 'box.tailxxxx.ts.net', { create: true, env: mesh });
+  assert.match(a ?? '', /^taskdesk:\/\/netshare\/[a-f0-9]{16}$/);
+  const b = devShare(task, 'web', 5199, 'box.tailxxxx.ts.net', { create: true, env: mesh });
+  assert.equal(b, a, 'a restart keeps the link');
+  assert.equal(devShare(task, 'web', 5199, null, { env: mesh }), a, 'the list finds it without making one');
+  const id = a!.split('/').pop()!;
+  assert.equal(getShare(id)?.tailnet, 'https://box.tailxxxx.ts.net:5199');
+  for (const s of listShares(null, false)) if (s.task === task.id) deleteShare(s.id, null, false, true);
+});
+
+test('agent texts: the Taskdesk network gets share links, a tailnet server the tailnet', async () => {
+  const { pagesByUrl, serverPagesNote } = await import('./prompts.ts');
+  const mesh = { TASKDESK_MESH_CONTROL: 'https://mesh.example.com', TASKDESK_MESH_NAME: 'taskdesk.mesh.internal' } as NodeJS.ProcessEnv;
+  assert.match(serverPagesNote(mesh), /share_port/);
+  assert.doesNotMatch(serverPagesNote(mesh), /tailscale serve/);
+  assert.match(pagesByUrl('Alex', mesh), /taskdesk:\/\/netshare/);
+  assert.match(serverPagesNote({}), /tailscale serve/);
+  assert.match(pagesByUrl('Alex', {}), /ts\.net/);
+});

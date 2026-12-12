@@ -267,7 +267,8 @@ function resultText(u: Record<string, unknown>): string {
 
 /** One tool call as a Taskdesk tool event; null for the taskdesk tools themselves (they show as their own cards). */
 export function toolEvent(u: Record<string, unknown>, servers: string[] = []): ToolEv | null {
-  const name = str(u.name);
+  // agy names the tool in `name`; standard ACP has none (Grok Build names it in `_meta["x.ai/tool"].name`).
+  const name = str(u.name) || str(((u._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { name?: unknown } | undefined)?.name);
   const input = ((u.rawInput ?? u.args ?? {}) as Record<string, unknown>) || {};
   const kind = str(u.kind);
   const status = str(u.status);
@@ -284,7 +285,7 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
   }
   if (kind === 'edit' || name === 'write_file' || name === 'edit_file') {
     const loc = (Array.isArray(u.locations) ? u.locations : []) as { path?: string }[];
-    const file = str(input.Path) || str(input.path) || str(loc[0]?.path);
+    const file = str(input.Path) || str(input.path) || str(input.file_path) || str(loc[0]?.path);
     return finish({ kind: 'tool', name: name === 'write_file' ? 'Write' : 'Edit', summary: file, input: json(input), ...(file ? { file } : {}) });
   }
   const mcp = splitMcpTool(name, servers);
@@ -303,6 +304,9 @@ export class Updates {
   private sink: Sink;
   /** The MCP servers of this session (names with "_" in them, like cua_mac, are read whole). */
   servers: string[];
+  /** Each open tool call as all its updates so far: ACP sends only what changed (Grok Build: a status and the output
+   *  without the command), so a later update must not wipe the name and input of the row. */
+  private calls = new Map<string, Record<string, unknown>>();
   constructor(sink: Sink, servers: string[] = []) {
     this.sink = sink;
     this.servers = servers;
@@ -334,6 +338,14 @@ export class Updates {
       }
       case 'tool_call':
       case 'tool_call_update': {
+        const id = str(u.toolCallId);
+        if (id) {
+          const merged = { ...(this.calls.get(id) ?? {}) };
+          for (const [k, v] of Object.entries(u)) if (v !== undefined && v !== null) merged[k] = v;
+          u = merged;
+          if (str(u.status) === 'completed' || str(u.status) === 'failed') this.calls.delete(id);
+          else this.calls.set(id, u);
+        }
         const name = str(u.name);
         if (name === 'invoke_subagent' && this.sink.subagent) {
           const input = ((u.rawInput ?? u.args ?? {}) as Record<string, unknown>) || {};

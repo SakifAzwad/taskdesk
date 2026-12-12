@@ -46,10 +46,15 @@ extension UIColor {
 
 extension View {
     /// The raised card of the Mac app: white, 12 pt corners, soft shadow.
+    /// The shadow is the shape's own, not the whole card's: on the card it was drawn from everything inside (each line
+    /// of text), in an extra pass on every frame while a list or the chat scrolled. The card is opaque, so it looks the same.
     func raisedCard(radius: CGFloat = 12) -> some View {
-        background(Palette.surface, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Palette.line.opacity(0.7), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+        background {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(Palette.surface)
+                .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+        }
+        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Palette.line.opacity(0.7), lineWidth: 0.5))
     }
 }
 
