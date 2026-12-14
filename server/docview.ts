@@ -353,6 +353,15 @@ const BRACKETS = /\[[^\][]*\]/g;
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 
+/** `n` (0 or more) rounded to `dec` decimals as Excel shows it: the number read to 15 significant digits, a half
+ *  rounded up. `toFixed` rounds the binary number instead: 1.005 is 1.00499999999999989… there, so it gave 1.00 (Excel
+ *  1.01), 2.675 gave 2.67 (2.68), 0.285 as 0% gave 28% (29%). */
+function roundShown(n: number, dec: number): number {
+  const [m, e] = n.toExponential(14).split('e');
+  const shifted = Number(`${m}e${Number(e) + dec}`);
+  return Math.abs(shifted) < 2 ** 53 ? Number(`${Math.round(shifted)}e${-dec}`) : n;
+}
+
 /** A cell's number as Excel would show it with that format (the common cases: dates, times, decimals, thousands,
  *  percent, a currency sign; anything else falls back to the plain number). Pure. */
 export function formatNumber(v: number, code: string | undefined, date1904 = false): string {
@@ -378,16 +387,31 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   }
   const pct = bare.includes('%');
   const sci = /E[+-]/i.test(bare);
-  const dec = /\.(0+)/.exec(bare)?.[1]?.length ?? (/\.(#+)/.test(bare) ? -1 : 0);
+  // Decimals: as many as the format has 0s after the point; `#`s after them are shown only when not zero ("0.0#":
+  // 1.25 is 1.25, 1.5 is 1.5).
+  const frac = /\.([0#]+)/.exec(bare)?.[1] ?? '';
+  const dec = /^0+/.exec(frac)?.[0].length ?? (frac ? -1 : 0);
+  const maxDec = dec < 0 ? dec : Math.max(dec, frac.length);
   const thousands = /[#0],[#0]/.test(bare);
   // "00000" (a zip code), "000.0": the integer part has at least as many digits as the format has 0s before the point.
   const minInt = (/^[^.E]*/i.exec(bare)?.[0].match(/0/g) ?? []).length;
   const n = Math.abs(v) * (pct ? 100 : 1);
   let s: string;
-  if (sci) s = n.toExponential(Math.max(0, dec)).replace('e', 'E');
-  else if (dec < 0) s = String(Number(n.toPrecision(11)));
+  if (sci) {
+    // The exponent has as many digits as the format's 0s after E (1.23E+04 for "0.00E+00"); a + shows only with "E+".
+    const [m, e] = n.toExponential(14).split('e');
+    let mant = roundShown(Number(m), Math.max(0, dec));
+    let exp = Number(e);
+    if (mant >= 10) {
+      mant /= 10;
+      exp++;
+    }
+    const expDigits = /E[+-](0+)/i.exec(bare)?.[1]?.length ?? 1;
+    s = `${mant.toFixed(Math.max(0, dec))}E${exp < 0 ? '-' : /E\+/i.test(bare) ? '+' : ''}${pad(Math.abs(exp), expDigits)}`;
+  } else if (dec < 0) s = String(Number(n.toPrecision(11)));
   else {
-    s = n.toFixed(dec);
+    s = roundShown(n, maxDec).toFixed(maxDec);
+    if (maxDec > dec) s = s.replace(new RegExp(`(\\.\\d{${dec}}\\d*?)0+$`), '$1');
     if (minInt > 1) {
       const [i, f] = s.split('.');
       s = i!.padStart(minInt, '0') + (f ? `.${f}` : '');

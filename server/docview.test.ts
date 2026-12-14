@@ -90,6 +90,17 @@ test('number formats: dates, times, decimals, thousands, percent, currency', () 
   assert.equal(formatNumber(0.5, '0.00'), '0.50', 'one 0 pads nothing');
   assert.equal(formatNumber(0.1 + 0.2, undefined), '0.3');
   assert.equal(formatNumber(1.5, '[h]:mm'), '36:00');
+  // Rounded as Excel shows it: the number read to 15 significant digits, a half up (toFixed rounded the binary number,
+  // and 1.005 is 1.00499999999999989… there). Optional decimals and the exponent's digits as the format says.
+  assert.equal(formatNumber(1.005, '0.00'), '1.01');
+  assert.equal(formatNumber(2.675, '#,##0.00'), '2.68');
+  assert.equal(formatNumber(-2.675, '"$"#,##0.00'), '-$2.68');
+  assert.equal(formatNumber(0.285, '0%'), '29%');
+  assert.equal(formatNumber(1.25, '0.0#'), '1.25');
+  assert.equal(formatNumber(1.5, '0.0#'), '1.5');
+  assert.equal(formatNumber(12345, '0.00E+00'), '1.23E+04');
+  assert.equal(formatNumber(0.000123, '0.00E+00'), '1.23E-04');
+  assert.equal(formatNumber(9.995, '0.00E+00'), '1.00E+01');
 });
 
 test('columns, CSV and links', () => {
